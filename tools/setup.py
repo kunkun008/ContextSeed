@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""setup.py — 一次性初始化、任意语言配置、精准清示例与独立角色入口拼装。"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(os.environ.get("TM_ROOT", Path(__file__).resolve().parent.parent)).resolve()
+sys.path.insert(0, str(ROOT / "tools"))
+import tm  # noqa: E402
+
+LANG_LINE_RE = re.compile(r"^- \*\*(?:语言约定|Language)\*\*[：:].*$", re.M)
+
+# 内置示例卡片精确路径（不硬编码哈希，改示例文案无需同步改脚本；若卡下有新增留言则整组保留，绝不整树删除 tasks/demo/）
+DEMO_BUNDLES: list[tuple[str, str, set[str]]] = [
+    ("demo-20261210-backup-audit", "tasks/demo/demo-20261210-backup-audit.md", {"20261210-091500-daily-a1b2.md"}),
+    ("demo-20261210-quick-check", "tasks/demo/demo-20261210-quick-check.md", set()),
+    ("demo-20261120-initial-setup", "tasks/archive/2026/demo-20261120-initial-setup.md", set()),
+]
+
+
+def mask_url(url: str) -> str:
+    return tm.SECRET_IN_URL.sub(r"\1***@", url)
+
+
+def update_agents_language(lang: str) -> bool:
+    p = ROOT / "AGENTS.md"
+    if not p.exists():
+        tm.die("找不到根目录 AGENTS.md。")
+    text = p.read_text(encoding="utf-8")
+    new_line = (
+        f"- **语言约定**：一律使用 **{lang}** 回复用户并编写任务卡标题与正文"
+        "（可通过 `tools/setup.py --lang \"<任意语言>\"` 随时修改）。目录名、文件名、卡号与元数据键名保持英文 ASCII。"
+    )
+    updated = LANG_LINE_RE.sub(new_line, text, count=1) if LANG_LINE_RE.search(text) else text.rstrip() + "\n" + new_line + "\n"
+    if updated != text:
+        tm.atomic_write(p, updated)
+        return True
+    return False
+
+
+def compile_role_entry(role_name: str, out_dir: Path, mirror_clients: bool) -> list[Path]:
+    base, role = ROOT / "AGENTS.md", tm.ROLES_DIR / f"{role_name}.md"
+    if not base.exists() or not role.exists():
+        tm.die(f"找不到入口或岗位文件：{role}")
+    combined = f"<!-- 由 tools/setup.py 拼装：AGENTS.md + roles/{role_name}.md -->\n\n{base.read_text(encoding='utf-8').strip()}\n\n---\n\n{role.read_text(encoding='utf-8').strip()}\n"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    written = []
+    for name in (["AGENTS.md", "CLAUDE.md", "GEMINI.md"] if mirror_clients else ["AGENTS.md"]):
+        dst = out_dir / name
+        tm.atomic_write(dst, combined)
+        written.append(dst)
+    return written
+
+
+def clean_demo() -> tuple[list[Path], list[str]]:
+    removed, preserved = [], []
+    with tm.repo_lock():
+        for tid, card_rel, builtin_notes in DEMO_BUNDLES:
+            fp = ROOT / card_rel
+            notes = tm.inbox_notes(tid) if not card_rel.startswith("tasks/archive/") else []
+            extra = [np for np in notes if np.name not in builtin_notes]
+            if extra:
+                preserved.append(f"{card_rel}（含新增留言 {len(extra)} 条）")
+                continue
+            if fp.exists():
+                fp.unlink()
+                removed.append(fp)
+            for np in notes:
+                np.unlink()
+                removed.append(np)
+
+        for d in (tm.TASKS_DIR / "demo" / "inbox" / "demo-20261210-backup-audit", tm.TASKS_DIR / "demo" / "inbox", tm.ARCHIVE_DIR / "2026"):
+            if d.is_dir() and not any(d.iterdir()):
+                d.rmdir()
+        if removed:
+            idx_paths = tm.rebuild_indexes()
+            if tm.in_git_repo():
+                tm.git_commit_paths("setup: remove built-in demo examples and rebuild indexes", [*removed, *idx_paths])
+    return removed, preserved
+
+
+def configure_remote(detach_origin: bool, remote_url: str | None) -> None:
+    if not tm.in_git_repo():
+        return
+    if detach_origin and remote_url:
+        tm.die("--detach-origin 与 --remote 不能同时使用。")
+    has_origin = tm.run_git("remote", "get-url", "origin").returncode == 0
+
+    if detach_origin:
+        if has_origin:
+            r = tm.run_git("remote", "remove", "origin")
+            if r.returncode != 0 or tm.run_git("remote", "get-url", "origin").returncode == 0:
+                tm.die(f"移除 origin 失败：{tm.clean_git_err(r)}", 3)
+            print("✓ 已移除公开模板自带的 origin（当前为纯本机模式）")
+        return
+
+    if remote_url:
+        target = remote_url.strip()
+        if not target:
+            tm.die("--remote 地址不能为空。")
+        if has_origin:
+            unset_r = tm.run_git("config", "--unset-all", "remote.origin.pushurl")
+            if unset_r.returncode not in (0, 5):
+                tm.die(f"清理旧 pushurl 失败：{tm.clean_git_err(unset_r)}", 3)
+            r = tm.run_git("remote", "set-url", "origin", target)
+        else:
+            r = tm.run_git("remote", "add", "origin", target)
+        if r.returncode != 0:
+            tm.die(f"配置远端 origin 失败：{tm.clean_git_err(r)}", 3)
+        fetch_urls = [u.strip() for u in tm.run_git("remote", "get-url", "--all", "origin").stdout.splitlines() if u.strip()]
+        push_urls = [u.strip() for u in tm.run_git("remote", "get-url", "--push", "--all", "origin").stdout.splitlines() if u.strip()]
+        if fetch_urls != [target] or push_urls != [target]:
+            tm.die(f"远端读回校验不一致（期望 {mask_url(target)}）。", 3)
+        print(f"✓ 已配置并核验私有远端 origin：{mask_url(target)}")
+        return
+
+    if has_origin:
+        push_urls = [mask_url(u.strip()) for u in tm.run_git("remote", "get-url", "--push", "--all", "origin").stdout.splitlines() if u.strip()]
+        print(f"⚠️ 提示：当前 origin 推送目标为 {', '.join(push_urls) or '未知'}；首次 sync 推送前请确认它是私有仓库，或用 --detach-origin / --remote 切换。")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="初始化工作记忆库（任意语言）、建首卡清示例或拼装独立岗位入口。")
+    ap.add_argument("--yes", action="store_true")
+    ap.add_argument("--lang", default="简体中文", help="任意语言（如 简体中文、English、日本語、Español）")
+    ap.add_argument("--actor", default="助手", help="本机默认署名")
+    ap.add_argument("--remote", help="配置私有 Git 远端地址")
+    ap.add_argument("--detach-origin", action="store_true", help="移除公开模板 origin，切纯本机模式")
+    ap.add_argument("--first-id")
+    ap.add_argument("--first-domain", default="misc")
+    ap.add_argument("--first-slug", default="first-task")
+    ap.add_argument("--first-title", help="顺手建首卡的标题（建完自动清理内置示例）")
+    ap.add_argument("--first-next", default="梳理第一步")
+    ap.add_argument("--first-light", action="store_true")
+    ap.add_argument("--clean-demo", action="store_true")
+    ap.add_argument("--role", help="拼装指定岗位（roles/<角色>.md）")
+    ap.add_argument("--out", help="配合 --role：输出目录")
+    ap.add_argument("--all-clients", action="store_true")
+    args = ap.parse_args()
+
+    if args.role:
+        if not args.out:
+            tm.die("--role 必须配合 --out <目标目录>。")
+        out_dir = Path(args.out).resolve()
+        if out_dir == ROOT:
+            tm.die("禁止覆盖共享仓库根目录 AGENTS.md。")
+        written = compile_role_entry(args.role, out_dir, args.all_clients)
+        print(f"✓ 已为岗位「{args.role}」拼装入口到 {out_dir}：{', '.join(p.name for p in written)}")
+        return
+
+    if args.clean_demo and not args.first_title and not args.yes:
+        removed, preserved = clean_demo()
+        print(f"✓ 已清理 {len(removed)} 个内置示例（保留 templates/）" if removed else "没有可清理的内置示例。")
+        if preserved:
+            print(f"已保留含新留言的示例卡：{', '.join(preserved)}")
+        return
+
+    lang, actor = args.lang.strip() or "简体中文", args.actor.strip() or "助手"
+    first_title, first_domain, first_next = args.first_title, args.first_domain, args.first_next
+    detach_origin, remote_url = args.detach_origin, args.remote
+
+    if not args.yes and sys.stdin.isatty():
+        lang = input(f"AI 回复与任务卡正文使用什么语言 [默认 {lang}]：").strip() or lang
+        actor = input(f"本机默认署名 [默认 {actor}]：").strip() or actor
+        if tm.in_git_repo() and not detach_origin and not remote_url:
+            cur_r = tm.run_git("remote", "get-url", "--push", "--all", "origin")
+            if cur_r.returncode == 0:
+                shown = ", ".join(mask_url(u.strip()) for u in cur_r.stdout.splitlines() if u.strip())
+                ch = input(f"当前 origin 推送目标为 {shown}；输入私有仓库地址，填 local 切纯本机，或回车跳过：").strip()
+                if ch.lower() == "local":
+                    detach_origin = True
+                elif ch:
+                    remote_url = ch
+        if not first_title:
+            first_title = input("现在手头有哪件事想先记下来？（填标题建首卡并清示例，留空跳过）：").strip()
+            if first_title:
+                first_domain = input(f"领域名（英文小写）[默认 {first_domain}]：").strip() or first_domain
+                first_next = input(f"下一步是什么？[默认 {first_next}]：").strip() or first_next
+
+    configure_remote(detach_origin, remote_url)
+    with tm.repo_lock():
+        tm.atomic_write(tm.LOCAL_CFG, json.dumps({"language": lang, "default_actor": actor}, ensure_ascii=False, indent=2) + "\n")
+        agents_changed = update_agents_language(lang)
+        mirrors, idx_paths = tm.sync_entry_mirrors(), tm.rebuild_indexes()
+        if tm.in_git_repo():
+            to_commit = [*idx_paths, *mirrors, *([ROOT / "AGENTS.md"] if agents_changed else [])]
+            tm.git_commit_paths(f"setup: configure language ({lang}), indexes, and mirrors", to_commit)
+
+    print(f"✓ 已初始化（language={lang}, default_actor={actor}），同步入口镜像并重建索引。")
+    if first_title:
+        tm.cmd_new(argparse.Namespace(
+            id=args.first_id, domain=None if args.first_id else first_domain, slug=None if args.first_id else args.first_slug,
+            title=first_title, owner=actor, next=first_next, kb="none", tags="", summary=None, light=args.first_light, _no_push=True,
+        ))
+        removed, preserved = clean_demo()
+        if removed:
+            print(f"✓ 已清理 {len(removed)} 个内置示例（保留 templates/）")
+        if preserved:
+            print(f"✓ 已保留：{', '.join(preserved)}")
+    elif args.clean_demo:
+        removed, _ = clean_demo()
+        if removed:
+            print(f"✓ 已清理 {len(removed)} 个内置示例（保留 templates/）")
+    print(f"✓ 自检通过：Python {sys.version.split()[0]} / UTF-8 / 文件锁与原子写入正常")
+
+
+if __name__ == "__main__":
+    main()

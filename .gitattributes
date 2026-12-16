@@ -1,8 +1,4 @@
-# 2026-11-12 多端写入（multiwrite-test）：所有文本一律 LF，Windows 上 clone 也不转成 CRLF
 * text=auto eol=lf
-# 派生/只追加文件：多端同时写时按行合并（两边都留），不报冲突；索引由 tm.py sync 拉完后重建
-INDEX.md merge=union
-memory/*/INDEX.md merge=union
-审计.log merge=union
-# 历史备份按原始字节计算 SHA-256。
-.migrations/** -text
+*.md text eol=lf
+*.py text eol=lf
+*.json text eol=lf

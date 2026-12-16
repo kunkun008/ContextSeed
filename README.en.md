@@ -1,31 +1,75 @@
-# agent-work
+# Agent Working Memory (v2)
 
-**Task cards for AI agents. Switch to another AI, another computer, or come back days later, and pick up where you left off.**
+[简体中文](README.md)
 
-[中文](README.md)
+A lightweight, plain-Markdown, zero-dependency, Git-synced working memory system designed so any AI agent (Claude Code, Gemini CLI, Codex, OpenMausBot, or local models) can pick up your ongoing work without missing user decisions or repeating solved pitfalls.
 
-Each piece of work is one Markdown card. All reads and writes go through one stdlib-only Python script, `tools/tm.py`. A new agent runs `brief <ID>` and sees the goal, current state, next step and constraints.
+## 3-Layer Reading Model (Stop as soon as you have enough)
 
-- Plain text, works with Claude Code, Codex, Gemini CLI or any agent that can run commands.
-- Python 3.9+ only; Git is needed only for syncing between machines.
-- Progress and user decisions are append-only with time and signature; one owner per card; credentials are never stored.
-- `claim` takes a card over directly, no hand-off needed.
+1. **Layer 1 — Index**:
+   - `INDEX.md` (repo root): Constant-size global cockpit and domain router (totals, unread inbox alerts, waiting-for-user list, domain links).
+   - `tasks/<domain>/INDEX.md`: Focused active task list for one domain; specialist agents only read their own domain index.
+   - `tasks/archive/INDEX.md`: Standalone archive index; skipped during daily work (0 tokens), consulted only for historical lookup.
+2. **Layer 2 — Handover Brief**:
+   - `python3 tools/tm.py brief <id>`: Pins unread cross-role `inbox` notes on top, followed by Summary, all User Decisions, all Notes/Cautions, and the latest 10 Log entries.
+   - `python3 tools/tm.py find <terms>`: Searches header, Summary, User Decisions, Notes/Cautions, and Logs, printing only matched cards plus a single hit-location line.
+3. **Layer 3 — Full Card & Artifacts**:
+   - `tasks/<domain>/<id>.md` for complete history, plus `artifacts/` for large deliverables, screenshots, and raw logs.
 
-## Quickstart
+## Directory Layout (English Paths + Content in Any Language)
 
-```bash
-python3 tools/tm.py setup --lang en --yes        # defaults; drop --yes to be asked. Or ask your AI: "set up agent-work" (SETUP.md)
-python3 tools/tm.py new --domain misc --slug hello --title "First task" --owner alice-bot
-ID=misc-$(date +%Y%m%d)-hello
-python3 tools/tm.py write $ID progress --as alice-bot --evidence "ran the script" --verification 已验证 "first step done"
-python3 tools/tm.py brief $ID                    # what the next agent reads first
-python3 tools/tm.py claim $ID --as bob-bot       # another agent takes over directly
+```text
+.
+├── AGENTS.md                   # Pure runtime rules for working AI (mirrored to CLAUDE.md / GEMINI.md)
+├── README.md / README.en.md    # Bilingual human documentation
+├── INDEX.md                    # Layer 1 global router index (auto-generated)
+├── tasks/
+│   ├── <domain>/               # One folder per domain (e.g. net/, life/, work/)
+│   │   ├── INDEX.md            # Domain index (auto-generated)
+│   │   ├── <id>.md             # Task card: <domain>-<YYYYMMDD>-<slug>.md
+│   │   └── inbox/<id>/         # Swarm inbox: isolated notes from non-owners (zero conflicts)
+│   └── archive/                # Archived cards (grouped by year)
+│       ├── INDEX.md            # Full archive index (auto-generated, skipped in daily work)
+│       └── <YYYY>/
+├── roles/                      # Long-term specialist role descriptions (e.g. roles/netadmin.md)
+├── templates/                  # Structural reference templates (role.md, task.md; kept permanently)
+├── artifacts/                  # Large outputs/screenshots/logs (gitignored)
+└── tools/
+    ├── setup.py                # Initial setup (any language), first-card demo cleanup & role compiler
+    └── tm.py                   # 7 daily commands (new/brief/find/write/note/close/sync) + check
 ```
 
-Eight daily commands: `new` `write` `status` `find` `brief` `claim` `flag` `archive`; see `python3 tools/tm.py -h`.
+## Quick Start
 
-Section and field names are Chinese on purpose: they are part of the frozen v1 card format. English aliases work on the command line (`state`, `next`, `handover`, `progress`, `decision`, `excluded`, `goal`; statuses `active`, `waiting`, `ready`). With `setup --lang en`, agents write card content in English.
+1. **Initialize language and confirm your Git destination (so private tasks are never pushed to a public template remote)**:
+   Supports ANY language your LLM speaks (e.g. `English`, `简体中文`, `日本語`, `Español`).
+   - **Local-only mode** (detach the inherited template `origin`):
+     ```bash
+     python3 tools/setup.py --yes --detach-origin --lang "English" --actor "my-ai" \
+       --first-domain misc --first-slug first-task --first-title "Set up my workspace" --first-light
+     ```
+   - **Multi-device Git sync** (point `origin` to your own private repository):
+     ```bash
+     python3 tools/setup.py --yes --remote <your-private-repo-url> --lang "English" --actor "my-ai" \
+       --first-domain misc --first-slug first-task --first-title "Set up my workspace" --first-light
+     ```
+   Or run `python3 tools/setup.py` interactively. Creating your first real card automatically removes the built-in demo cards (any real cards you create, demo cards with new notes, and `templates/` are always preserved). Always verify `git remote -v` before your first `tm.py sync` push.
 
-The rest of the documentation is in Chinese: [SETUP.md](SETUP.md), [schema](rules/schema-v1.md), [command reference](tools/tm.py速查手册.md). A sample workspace is in `examples/示例工作区`.
+2. **Compile a specialist workspace entry (optional, for separate AI folders)**:
+   ```bash
+   python3 tools/setup.py --role netadmin --out /path/to/netadmin-workspace --all-clients
+   ```
+   Combines root `AGENTS.md` + `roles/netadmin.md` into the target workspace without touching the shared repository root. If multiple bots share one folder in OpenMausBot, put each role's content into its own `SOUL.md`.
 
-MIT licensed.
+3. **Commands & Environment Notes**:
+   - Run `python3 tools/tm.py -h` or `python3 tools/tm.py <cmd> -h` for help. Use `python3` by default; if `python3` is unavailable (e.g. on some Windows setups), fall back to `python` or `py`. Prefer `--file <utf8.txt>` for multiline text.
+   - **Auto-push & Read-only Handover**: When a Git remote is configured, write commands (`new`/`write`/`note`/`close`) auto-push after committing; if pushing fails, the local commit is preserved with a clear notice (never force-pushed). If `sync` fails, you can still do read-only handover (`INDEX.md`, `brief`, `find`) while keeping in mind local copies may be stale and watching for conflicts before writing.
+   - **Ownership Scope Note**: Owner checks only guard against accidental edits, not impersonation.
+   - **Codex `workspace-write` Sandbox Note**: Codex's `workspace-write` sandbox mounts `.git` read-only (and disables network access by default), so `tm.py` cannot auto-commit inside it—files are still saved to disk, uncommitted paths are listed and recorded in `.tm-pending.json`, and the next write or `tm.py sync` with `.git` writable will automatically commit them. Recommended: keep `workspace-write` and run `python3 tools/tm.py sync` from a terminal outside the sandbox to commit and push. Fine-grained `.git`-only write allowance without disabling the sandbox (varies by Codex version): **TBD / unverified**.
+
+## Optional External Plugins (Zero Core Coupling)
+
+- **Knowledge Base**: Separate repo (e.g. Obsidian); link via `kb:` and mark `settle: pending`.
+- **Dashboard**: Read-only parser over `INDEX.md` and `tasks/*/*.md`.
+- **Semantic Search**: Stable `id`, `domain`, `tags`, and fixed `##` headings are reserved; `.tm-index/` and `*.db` are already gitignored.
+- **Transcript Archive**: Independent chat exporters archive raw logs elsewhere; look up by verbatim quote + date without adding back-pointers to task cards.

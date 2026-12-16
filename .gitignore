@@ -1,14 +1,16 @@
-# tm.py 全局锁与原子写临时文件
+# Local runtime & machine-specific files
 .tm.lock
-*.lock
-.tmp-*
-*.tmp
-*.swp
-*~
+.tm-local.json
+.tm-pending.json
 __pycache__/
 *.pyc
-.DS_Store
 
-# Obsidian 客户端配置
-.obsidian/
-.tm-local.json
+# Heavy artifacts (keep folder placeholder only)
+artifacts/*
+!artifacts/.gitkeep
+
+# Optional local plugin indexes (e.g. semantic search / vector DB)
+.tm-index/
+*.db
+*.sqlite
+*.sqlite3
