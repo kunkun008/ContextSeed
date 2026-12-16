@@ -78,3 +78,7 @@ A lightweight, plain-Markdown, zero-dependency, Git-synced working memory system
 - **Transcript Archive**: Independent chat exporters archive raw logs elsewhere; look up by verbatim quote + date without adding back-pointers to task cards.
 
 Tasks stay in their domain across handoffs. Legacy cards remain readable. See [local outputs](artifacts/README.md). Only the guide is tracked by default. Use the source tree for automated tests.
+
+## Resuming work
+
+A new model in the same role can resume via brief. Claim an offered task with close --owner and the current version. Waiting status is restored when recorded. For an explicitly authorized reassignment only, use the existing --force override and record the reason. Resolve duplicate IDs before writing. A decision replacement can include both --summary and --next. Otherwise review the pause before continuing. Use close --summary for the outcome and verification. Read full history when assessing legacy decisions or past failures.

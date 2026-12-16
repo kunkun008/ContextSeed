@@ -14,6 +14,7 @@ import datetime as dt
 import errno
 import json
 import os
+import hashlib
 import re
 import secrets
 import subprocess
@@ -379,6 +380,8 @@ def parse_card(text: str, name: str = "卡片") -> tuple[dict[str, str], str, di
 
 
 def dump_card(head: dict[str, str], title_line: str, sections: dict[str, str]) -> str:
+    if any("\n" in v or "\r" in v for v in head.values()):
+        die("卡头字段必须为单行。", 2)
     keys = ["id", "title", "domain", "owner", "status", "next", "updated", "kb", "settle", "tags"]
     keys += [k for k in head if k not in keys]
     lines = ["---"] + [f"{k}: {head[k]}" for k in keys if k in head and (k != "tags" or head[k])] + [
@@ -405,17 +408,41 @@ def inbox_notes(tid: str) -> list[Path]:
     return sorted(p for p in d.iterdir() if p.is_file() and p.suffix == ".md") if d.is_dir() else []
 
 
+def card_locations():
+    """Index both filenames and declared IDs, including legacy layouts."""
+    found = {}
+    paths = [p for d in domain_dirs() for p in active_paths(d)] + archived_paths()
+    for path in paths:
+        if path.name == "INDEX.md":
+            continue
+        keys = {path.stem}
+        with path.open(encoding="utf-8-sig", errors="replace") as stream:
+            if stream.readline().strip() == "---":
+                for line in stream:
+                    if line.strip() == "---":
+                        break
+                    if line.startswith("id:"):
+                        keys.add(line[3:].strip())
+        for key in keys:
+            found.setdefault(key, []).append(path)
+    return found
+
+
+def conflicts(locations):
+    return {key: f"重复任务 ID {key}：" + "、".join(rel_str(p) for p in paths)
+            for key, paths in locations.items() if len(paths) > 1}
+
+
 def locate_card(tid: str, include_archive: bool = True) -> Path | None:
-    p = active_card_path(tid)
-    if p.exists():
-        return p
-    old = p.parent.parent / p.name
-    if old.is_file():
-        return old
-    if include_archive:
-        for base in (p.parent.parent / "archive", ARCHIVE_DIR):
-            for ap in sorted(base.rglob(f"{tid}.md")):
-                return ap
+    domain_of(tid)
+    locations = card_locations()
+    if problem := conflicts(locations).get(tid):
+        die(problem + "。请先核对两份记录。", 2)
+    for path in locations.get(tid, []):
+        if path.stem != tid:
+            die(f"任务编号与文件名不符：{rel_str(path)}", 2)
+        if include_archive or not is_archived_path(path):
+            return path
     return None
 
 
@@ -440,6 +467,8 @@ def load_card(tid: str, include_archive: bool = True) -> tuple[Path, dict[str, s
         head, title_line, sections = parse_card(p.read_text(encoding="utf-8"), rel_str(p))
     except ValueError as e:
         die(str(e), 2)
+    if head.get("id") != tid:
+        die(f"任务编号与文件名不符：{rel_str(p)}", 2)
     return p, head, title_line, sections
 
 
@@ -519,6 +548,7 @@ def rebuild_indexes() -> list[Path]:
         if any((u := parse_date(h.get("updated", ""))) is not None and (today - u).days <= 14 for _, h in items):
             all_domains.add(dom)
     by_dom: dict[str, list[tuple[Path, dict[str, str]]]] = {d: [] for d in all_domains}
+    summaries = {p: sections for p, _, _, sections in active_cards}
     for p, h, _, _ in active_cards:
         by_dom.setdefault(h.get("domain") or p.parent.name, []).append((p, h))
 
@@ -552,7 +582,7 @@ def rebuild_indexes() -> list[Path]:
                 [f"[超{(today - u).days}天未动]"] if st in ACTIVE_STATUSES and (u := parse_date(h.get("updated", ""))) and (today - u).days > 14 else []
             )
             bstr = (" " + " ".join(badges)) if badges else ""
-            row = f"- `{tid}`｜{h.get('title', '')}｜负责人：{h.get('owner', '-')}{bstr}｜下一步：{h.get('next', '-')}（`{rel_str(p)}`）"
+            row = f"- `{tid}`｜{h.get('title', '')}｜负责人：{h.get('owner', '-')}{bstr}｜下一步：{visible_step(h, summaries[p])}（`{rel_str(p)}`）"
             if st in d_groups:
                 d_groups[st].append(row)
                 counts[st] += 1
@@ -702,8 +732,6 @@ def cmd_new(a: argparse.Namespace) -> None:
     print(f"已开{'轻卡' if a.light else '标准卡'}：{tid}（{rel_str(p)}）")
 
 
-import hashlib
-
 STEP = re.compile(r"^[ \t]*(?:[-*][ \t]*)?(?:next|下一步)[：:][ \t]*(.*)$",re.I|re.M)
 
 def normalize_step(text, expected):
@@ -733,6 +761,38 @@ def active_decisions(text):
         active[key]=row.strip()
     return active
 
+def status_of(head):
+    return STATUS_ALIASES.get(head.get("status", "active").lower(), "active")
+
+
+def change_status(head, target):
+    current = status_of(head)
+    if target == "handoff":
+        if current != "handoff":
+            head["resume_status"] = current
+    else:
+        head.pop("resume_status", None)
+    head["status"] = target
+
+
+def decision_digest(sections):
+    return hashlib.sha256(sections.get("用户决定", "").strip().encode()).hexdigest()
+
+
+def needs_review(head, sections):
+    text = sections.get("用户决定", "")
+    return bool(re.search(r"⟦替代:|撤回|撤销|作废|取消原|不再|撤消|supersed|revok", text, re.I)
+                and head.get("reviewed_decisions") != decision_digest(sections))
+
+
+def visible_step(head, sections):
+    if status_of(head) in ("done", "cancelled"):
+        return "已结束"
+    if needs_review(head, sections):
+        return "暂停，核对最新决定与限制后重写摘要"
+    return head.get("next", "-")
+
+
 def cmd_brief(a: argparse.Namespace) -> None:
     with repo_lock():
         show_brief(a)
@@ -749,7 +809,19 @@ def show_brief(a):
     st_cn = STATUS_LABELS.get(STATUS_ALIASES.get(head.get("status", "active").lower(), "active"), head.get("status", "-"))
     print(f"=== {tid}｜{head.get('title', '')} ===")
     print(f"路径：{rel_str(p)}｜领域：{head.get('domain', '-')}｜负责人：{head.get('owner', '-')}｜状态：{st_cn}｜更新：{head.get('updated', '-')}｜kb：{head.get('kb', 'none')}｜沉淀：{head.get('settle', 'none')}")
-    print(f"下一步：{head.get('next', '-')}")
+    finished = is_archived_path(p) or status_of(head) in ("done", "cancelled")
+    review = needs_review(head, sections)
+    if finished:
+        result = sections.get("结案结果")
+        if not result:
+            lines = sections.get("日志", "").splitlines()
+            result = next((l for l in reversed(lines) if "→" in l and
+                           ("已结案" in l or "已取消" in l)), "未单列结论，见原摘要及日志。")
+        print("【最终结果】\n" + result)
+    else:
+        print("下一步：" + visible_step(head, sections))
+    if review:
+        print("决定变更尚未核对，旧摘要可能冲突。请用 --full 查证。")
     if head.get("tags"):
         print(f"标签：{head['tags']}")
     print()
@@ -758,13 +830,22 @@ def show_brief(a):
         for np in notes:
             print(f"  - ({np.name}) {' '.join(np.read_text(encoding='utf-8').strip().splitlines())}")
         print()
-    print("【摘要】\n" + (sections.get("摘要", "（空）") or "（空）"))
+    if not review or a.full:
+        label = "历史摘要，勿执行" if review or finished else "摘要"
+        print(f"【{label}】\n" + (sections.get("摘要") or "（空）"))
+        if review and a.full:
+            print("原下一步（待复核）：" + head.get("next", "-"))
     if sections.get("用户决定"):
         print("\n【当前决定】\n" + "\n".join(active_decisions(sections["用户决定"]).values()))
         if a.full: print("\n【决定历史】\n"+sections["用户决定"])
     if sections.get("注意事项"):
         print("\n【注意事项】\n" + sections["注意事项"])
     logs = [l for l in sections.get("日志", "").splitlines() if l.strip()]
+    hints = [line for line in logs if re.search(r"已排除|无效|回退|未通过|失败|不适用",line)]
+    if hints and not a.full:
+        print("【历史失败线索，适用性待核实】")
+        for line in hints[-3:]:
+            print(line[:180] + ("…" if len(line)>180 else ""))
     if logs:
         print(f"历史日志 {len(logs)} 行（--full 或 --log N）")
         if a.full or a.log>0:
@@ -782,6 +863,8 @@ def _clip_hit_line(line: str, terms: list[str], limit: int = 80) -> str:
 
 
 def cmd_find(a: argparse.Namespace) -> None:
+    if problems := conflicts(card_locations()):
+        die("\n".join(problems.values()), 2)
     terms = [t.lower() for t in (a.terms or [])]
     matched = 0
     candidates = []
@@ -809,7 +892,11 @@ def cmd_find(a: argparse.Namespace) -> None:
             tid = h.get("id", "")
             notes = inbox_notes(tid) if not is_archived_path(p) and CARD_ID_RE.match(tid) else []
             badge = f" [{len(notes)}条未读]" if notes else ""
-            print(f"{tid}｜{STATUS_LABELS.get(st, st)}｜{h.get('owner')}{badge}｜{h.get('title')}｜下一步：{h.get('next', '-')}（{rel_str(p)}）")
+            print(f"{tid}｜{STATUS_LABELS.get(st, st)}｜{h.get('owner')}{badge}｜{h.get('title')}｜下一步：{visible_step(h, secs)}（{rel_str(p)}）")
+            if terms and needs_review(h, secs):
+                print("  命中旧记录，决定待复核。请用 brief --full 取证。")
+                matched += 1
+                continue
             if terms:
                 hit_secs = [name for name, body in parts if any(t in body.lower() for t in terms)]
                 body_parts = [x for x in parts if x[0] != "头部"]
@@ -857,6 +944,8 @@ def cmd_write(a: argparse.Namespace) -> None:
         if "⟦替代:" in content or re.search(r"(?m)^- \[\d+\] ",content):
             die("保留标记不能手写。",2)
         if (a.replaces or a.source or a.kind) and sec!="用户决定": die("仅用户决定可标来源或替代。",2)
+        if a.summary is not None and not a.replaces:
+            die("--summary 只用于替代决定。", 2)
         if sec=="用户决定":
             if not a.kind or not a.source or not a.source.strip(): die("请提供 --kind 原话|转述 和 --source 来源。",2)
             if any(x in a.source for x in ("\n","\r","⟦")): die("来源格式错误",2)
@@ -866,8 +955,14 @@ def cmd_write(a: argparse.Namespace) -> None:
                 if a.replaces not in active_decisions(sections.get(sec,"")): die("目标决定已失效或不存在",2)
                 content+=f" ⟦替代:{a.replaces}⟧"
                 sections["日志"]=(sections.get("日志","")+"\n- "+now_str()+" 决定变更前摘要："+sections["摘要"].replace("\n"," / ")+" 下一步："+head["next"]).strip()
-                sections["摘要"]="- 现状：决定已变更，待核对摘要与注意事项。"
-                head["next"]="核对最新决定与限制后重写摘要"
+                if a.summary is not None or a.next is not None:
+                    if not (a.summary and a.summary.strip() and a.next and a.next.strip()):
+                        die("替代时 --summary 与 --next 必须同时提供，或同时省略以暂停。", 2)
+                    head["next"] = a.next.strip()
+                    sections["摘要"] = normalize_step(sanitize_section_body(a.summary),head["next"])
+                else:
+                    sections["摘要"]="- 现状：决定已变更，待核对摘要与注意事项。"
+                    head["next"]="核对最新决定与限制后重写摘要"
         orig_sections = dict(sections)
         if sec == "摘要":
             guard_revision(a,p)
@@ -875,9 +970,16 @@ def cmd_write(a: argparse.Namespace) -> None:
                 head["next"] = a.next.strip()
             elif m_next := re.search(r"^- (?:Next|next|下一步)[：:]\s*(.+)$", content, re.M):
                 head["next"] = m_next.group(1).strip()
+            if needs_review(head, sections):
+                if not a.next or not a.next.strip():
+                    die("决定变更后请核对注意事项并同时传入 --next。", 2)
+                head["reviewed_decisions"] = decision_digest(sections)
             sections["摘要"] = normalize_step(content,head["next"])
             if a.status:
-                head["status"] = normalize_status(a.status)
+                target = normalize_status(a.status)
+                if target in ("done", "cancelled"):
+                    die("请用 close 结案。", 2)
+                change_status(head, target)
             if a.kb:
                 head["kb"] = a.kb.strip()
             if a.tags is not None:
@@ -890,6 +992,8 @@ def cmd_write(a: argparse.Namespace) -> None:
             else:
                 entry = f"- {now_str()} {who}：{content}"
             sections[sec] = (existing + "\n" + entry).strip() if existing else entry
+        if a.replaces and a.summary:
+            head["reviewed_decisions"] = decision_digest(sections)
         head["updated"] = f"{now_str()} {who}"
         out = dump_card(head, title_line, sections)
         refuse_secrets(out, a.id)
@@ -944,11 +1048,28 @@ def cmd_close(a: argparse.Namespace) -> None:
         guard_revision(a,p)
         sections["摘要"]=normalize_step(sections["摘要"],head["next"])
         already_archived = is_archived_path(p)
+        if (a.owner and a.owner.strip() != head.get("owner") and status_of(head)=="waiting"
+                and (a.done or a.cancel or (a.status and normalize_status(a.status) not in ("waiting","handoff")))):
+            die("换负责人不能自动解除等待，先接手再核实。",2)
         is_claim = STATUS_ALIASES.get(head.get("status", "").lower(), "") == "handoff" and a.owner and a.owner.strip() == who
         if not (is_claim or (already_archived and settle_only)):
             require_owner(head, who, a.id, "close", force=a.force)
 
         changes, archive_card = [], False
+        if a.owner is not None and not a.owner.strip():
+            die("负责人不能为空。", 2)
+        if is_claim:
+            resume = head.get("resume_status", "active")
+            if resume not in ("waiting", "active"):
+                resume = "active"
+            if a.status and normalize_status(a.status) != resume:
+                die("接手应保留原状态，请省略 --status，核实后另行改状态。", 2)
+            if a.done or a.cancel:
+                die("请先接手，核实后再结案。", 2)
+            change_status(head, resume)
+            changes.append("恢复" + STATUS_LABELS[resume])
+        if (a.done or a.cancel or (a.status and normalize_status(a.status) in ("done","cancelled"))) and needs_review(head, sections):
+            die("请先复核变更决定，更新摘要和下一步。", 2)
         if a.owner:
             changes.append(f"负责人 {head.get('owner', '-')}→{a.owner.strip()}")
             head["owner"] = a.owner.strip()
@@ -960,7 +1081,7 @@ def cmd_close(a: argparse.Namespace) -> None:
             changes.append("已取消")
         elif a.status:
             st = normalize_status(a.status)
-            head["status"] = st
+            change_status(head, st)
             changes.append(f"状态→{STATUS_LABELS.get(st, st)}")
             archive_card = st in ("done", "cancelled") and not a.keep and not already_archived
         if a.next:
@@ -972,13 +1093,19 @@ def cmd_close(a: argparse.Namespace) -> None:
         if not changes:
             die("请至少指定一项变更（--done / --cancel / --status / --owner / --settle / --next）。")
 
-        if archive_card and inbox_notes(a.id):
+        closing = not settle_only and status_of(head) in ("done", "cancelled")
+        if closing:
+            head.pop("resume_status", None)
+            head["next"] = "none"
+        if closing and inbox_notes(a.id):
             die(f"无法归档 {a.id}：暂存区还有 {len(inbox_notes(a.id))} 条未消化留言。请先核对并用 `tm.py note {a.id} --ack <文件名>` 清理。", 2)
 
         if a.summary:
             clean_sum = sanitize_section_body(a.summary)
             refuse_mojibake(clean_sum, "结案说明")
             refuse_secrets(clean_sum, "结案说明")
+            if closing:
+                sections["结案结果"] = clean_sum
             existing = sections.get("日志", "").strip()
             entry = f"- {now_str()} {who}：{'；'.join(changes)} → {clean_sum}"
             sections["日志"] = (existing + "\n" + entry).strip() if existing else entry
@@ -1148,7 +1275,7 @@ def protect_origin():
 
 
 def cmd_check(a: argparse.Namespace) -> None:
-    errors, warnings, active_titles, today = [], [], [], dt.datetime.now(TZ).date()
+    errors, warnings, active_titles, today = list(conflicts(card_locations()).values()), [], [], dt.datetime.now(TZ).date()
     for dom_dir in domain_dirs():
         for p in active_paths(dom_dir):
             if p.name == "INDEX.md":
@@ -1166,6 +1293,8 @@ def cmd_check(a: argparse.Namespace) -> None:
                 errors.append(f"{rel_str(p)}: 头部 id({tid}) 与文件名({p.stem})不一致")
             elif tid.split("-", 1)[0] != dom_dir.name:
                 errors.append(f"{rel_str(p)}: 卡号领域前缀与文件夹({dom_dir.name})不一致")
+            if needs_review(head, sections):
+                warnings.append(f"{rel_str(p)}: 决定变更未复核，暂停旧动作")
             if not sections.get("摘要", "").strip():
                 errors.append(f"{rel_str(p)}: 缺少「## 摘要」或内容为空")
             if any(v.strip()!=head.get("next") for v in STEP.findall(sections.get("摘要",""))):
@@ -1264,6 +1393,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--force", action="store_true")
     s.add_argument("--expect-version")
     s.add_argument("--replaces")
+    s.add_argument("--summary", help="替代决定时与 --next 一起提交已核对摘要")
     s.add_argument("--source")
     s.add_argument("--kind", choices=["原话","转述"])
     s.set_defaults(fn=cmd_write)
@@ -1308,7 +1438,7 @@ def build_parser() -> argparse.ArgumentParser:
 def normalize_argv(argv: list[str]) -> list[str]:
     if not argv or argv[0] not in ("write", "note") or any(x in ("-h", "--help") for x in argv):
         return argv
-    val_opts = {"--expect-version","--replaces","--kind","--source","--as", "--next", "--status", "--kb", "--tags", "--file"} if argv[0] == "write" else {"--as", "--ack", "--file"}
+    val_opts = {"--summary","--expect-version","--replaces","--kind","--source","--as", "--next", "--status", "--kb", "--tags", "--file"} if argv[0] == "write" else {"--as", "--ack", "--file"}
     flag_opts = {"--force"} if argv[0] == "write" else {"--ack-all", "--force"}
     opts, pos, i = [], [], 1
     while i < len(argv):

@@ -72,6 +72,64 @@ class Flow(unittest.TestCase):
         self.assertIn(card.stem,self.cmd("find","--all","同步"))
         self.cmd("check")
 
+    def test_resume_waiting(self):
+        def close(who,*args,fail=False):
+            self.cmd("close",ID,"--as",who,"--expect-version",self.ver(),*args,fail=fail)
+        close(OWNER,"--status","waiting")
+        close(OWNER,"--status","handoff")
+        close("Beta","--owner","Beta","--status","active",fail=True)
+        close("Beta","--owner","Beta")
+        self.assertIn("状态：等用户",self.cmd("brief",ID))
+        close("Gamma","--owner","Gamma",fail=True)
+        self.assertIn("负责人：Beta",self.cmd("brief",ID))
+
+    def test_direct_resume(self):
+        self.cmd("close",ID,"--as",OWNER,"--status","waiting","--expect-version",self.ver())
+        self.cmd("write",ID,"log","--as",OWNER,"直接续做，无需先交出")
+        self.cmd("close",ID,"--as","Beta","--owner","Beta","--force","--expect-version",self.ver())
+        result=self.cmd("brief",ID)
+        self.assertIn("负责人：Beta",result)
+        self.assertIn("状态：等用户",result)
+
+    def test_duplicates(self):
+        other=self.card.parent.parent/self.card.name
+        shutil.copy(self.card,other)
+        before=self.card.read_bytes()
+        for args in (["brief",ID],["find",ID],["check"],["write",ID,"log","--as",OWNER,"重复"],
+                     ["new","--id",ID,"--title","重复","--owner",OWNER]):
+            out=self.cmd(*args,fail=True)
+            self.assertIn(ID,out)
+        self.assertEqual(before,self.card.read_bytes())
+        other.rename(self.d/"tasks/demo/archive/2026"/"demo-20261001-renamed.md")
+        self.assertIn("重复任务 ID",self.cmd("brief",ID,fail=True))
+
+    def test_replacement_pair(self):
+        args=("write",ID,"decisions","--as",OWNER,"--kind","原话","--source","test","--replaces","1","--expect-version",self.ver())
+        self.cmd(*args,"--summary","暂停","撤回原计划",fail=True)
+        self.cmd(*args,"--summary","暂缓执行","--next","等待复核","撤回原计划")
+        result=self.cmd("brief",ID)
+        self.assertIn("下一步：等待复核",result)
+        self.assertIn("暂缓执行",result)
+        self.assertNotIn("14 份",result)
+        self.assertIn("14 份",self.cmd("brief",ID,"--full"))
+
+    def test_pending_decision(self):
+        self.cmd("write",ID,"decisions","--as",OWNER,"--kind","原话","--source","test","撤回异地演练")
+        self.assertNotIn("再执行异地恢复",self.cmd("find","异地恢复"))
+        self.assertNotIn("再执行异地恢复",self.cmd("brief",ID))
+        self.write(self.ver(),"核对中",True)
+        self.cmd("write",ID,"summary","--as",OWNER,"--expect-version",self.ver(),"--next","等反馈","暂停")
+        self.assertIn("下一步：等反馈",self.cmd("brief",ID))
+
+    def test_result_and_exclusions(self):
+        self.cmd("write",ID,"log","--as",OWNER,"旧导入无效，已回退")
+        self.assertIn("旧导入无效",self.cmd("brief",ID))
+        self.cmd("note",ID,"--as",OWNER,"--ack",next(self.inbox.glob("*.md")).name)
+        self.cmd("close",ID,"--as",OWNER,"--expect-version",self.ver(),"--done","--summary","已回读校验全部文件")
+        result=self.cmd("brief",ID)
+        self.assertIn("已回读校验全部文件",result)
+        self.assertNotIn("下一步：",result)
+
     def test_owner(self):
         self.cmd("write",ID,"log","--as","other","bad",fail=True)
 
