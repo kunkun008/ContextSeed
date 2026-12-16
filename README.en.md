@@ -26,6 +26,6 @@ Eight daily commands: `new` `write` `status` `find` `brief` `claim` `flag` `arch
 
 Section and field names are Chinese on purpose: they are part of the frozen v1 card format. English aliases work on the command line (`state`, `next`, `handover`, `progress`, `decision`, `excluded`, `goal`; statuses `active`, `waiting`, `ready`). With `setup --lang en`, agents write card content in English.
 
-The rest of the documentation is in Chinese: [SETUP.md](SETUP.md), [schema](rules/schema-v1.md), [command reference](tools/tm.py速查手册.md). A sample workspace is in `examples/示例工作区`.
+The rest of the documentation is in Chinese: [SETUP.md](SETUP.md), [schema](rules/schema-v1.md), [command reference](tools/tm.py速查手册.md). Browse the sample [index](INDEX.md), [roles](agents/) and [tasks](memory/misc/). Setup preserves these examples.
 
 MIT licensed.

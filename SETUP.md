@@ -41,7 +41,7 @@ python3 tools/tm.py setup --show   # 查看当前设置
 > 岗位是「<bot名>」。在 <本机仓库路径> 运行 `python3 tools/tm.py agent-doc "<bot名>"` 读岗位说明。
 > 本会话首次处理岗位任务、上下文丢失或得知规则变更时才读；已读过则沿用。
 
-还没写专属岗位说明的 bot 会读到 `agents/COMMON.md`。要写专属说明，复制 `模板/AGENT.md` 到 `agents/<短名>/AGENT.md` 再填。
+还没写专属岗位说明的 bot 会读到 `agents/COMMON.md`。要写专属说明，复制 `agents/AGENT.template.md` 到 `agents/<短名>/AGENT.md` 再填。
 
 ## 路径
 

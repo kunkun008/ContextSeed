@@ -26,7 +26,7 @@ agent-work 把每件事记成一张 Markdown 任务卡，所有读写都通过�
 - 产物引用：无
 ```
 
-完整示例见 [examples/示例工作区](examples/示例工作区)。
+从 [全局索引](INDEX.md) 开始，可查看 [进行中任务](memory/misc/active)、[归档](memory/misc/archive/2026-12) 和 [岗位](agents)。[示例说明](EXAMPLES.md) 列出交接过程。示例已在真实路径中，初始化后仍会保留。
 
 ## 特点
 
@@ -61,9 +61,9 @@ AGENTS.md              AI 开工入口：5 条底线，告诉它去哪找（CLAU
 SETUP.md               设置说明，人和 AI 都能照着做
 skills/task-memory/    什么时候建卡、什么时候写、怎么接手（skill）
 agents/COMMON.md       没有专属岗位说明的 bot 读这一份
-模板/                   岗位说明和任务卡模板
-memory/<领域>/          你的任务卡（setup 后建第一张卡时生成）
-examples/示例工作区/     一个建好的小工作区，可以直接看
+agents/<短名>/AGENT.md  岗位说明，空白模板为 agents/AGENT.template.md
+模板/                   任务卡模板
+memory/<领域>/          活跃任务和归档，含 misc 示例
 tools/                 脚本，见下表
 tests/                 自动测试
 ```

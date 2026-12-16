@@ -1,10 +1,11 @@
 # 示例
 
-`示例工作区/` 是用本仓库的 `tm.py` 实际跑出来的小工作区，结构和你自己用时一样：
+本分支根目录是用本仓库的 `tm.py` 实际跑出来的小工作区，结构和你自己用时一样：
 
 ```
-示例工作区/
+./
 ├── INDEX.md                              全局索引（工具维护）
+├── agents/xiaohong/AGENT.md              接手岗位
 ├── agents/xiaoming/AGENT.md              一份岗位说明
 └── memory/misc/
     ├── INDEX.md                          本领域索引
@@ -18,5 +19,5 @@
 想看新 AI 接手时读到什么，在仓库根目录运行：
 
 ```bash
-TM_ROOT=examples/示例工作区 python3 tools/tm.py brief misc-20261201-backup-check
+python3 tools/tm.py brief misc-20261201-backup-check
 ```
