@@ -5,9 +5,9 @@
 __pycache__/
 *.pyc
 
-# Heavy artifacts (keep folder placeholder only)
+# Local outputs (keep the directory guide only)
 artifacts/*
-!artifacts/.gitkeep
+!artifacts/README.md
 
 # Optional local plugin indexes (e.g. semantic search / vector DB)
 .tm-index/

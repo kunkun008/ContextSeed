@@ -35,6 +35,7 @@ A lightweight, plain-Markdown, zero-dependency, Git-synced working memory system
 │       ├── archive/<YYYY>/<id>.md
 │       └── inbox/<id>/
 ├── templates/task.md
+├── artifacts/README.md         # Local output guide
 ├── tests/                      # Source only, with isolated fixtures
 └── tools/
     ├── setup.py                # Initial setup (any language), first-card demo cleanup & role compiler
@@ -76,4 +77,4 @@ A lightweight, plain-Markdown, zero-dependency, Git-synced working memory system
 - **Semantic Search**: Stable `id`, `domain`, `tags`, and fixed `##` headings are reserved; `.tm-index/` and `*.db` are already gitignored.
 - **Transcript Archive**: Independent chat exporters archive raw logs elsewhere; look up by verbatim quote + date without adding back-pointers to task cards.
 
-Tasks stay in their domain across handoffs. Legacy cards remain readable. Create the ignored artifacts/ directory only when needed. Use the source tree for automated tests.
+Tasks stay in their domain across handoffs. Legacy cards remain readable. See [local outputs](artifacts/README.md). Only the guide is tracked by default. Use the source tree for automated tests.
