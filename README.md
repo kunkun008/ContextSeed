@@ -41,12 +41,12 @@
 1. **第 1 层 · 索引层**：
    - `INDEX.md`（根目录）：恒定长度的全局驾驶舱与领域路由表（全局计数、未读留言提醒、等用户事项、各领域入口）。
    - `tasks/<domain>/INDEX.md`：单领域活跃任务索引，专岗 AI 平时只需读自己这一份。
-   - `tasks/archive/INDEX.md`：独立归档总索引，平时不读（0 token），查历史时再翻。
+   - `tasks/ARCHIVE.md`：独立归档总索引，平时不读（0 token），查历史时再翻。
 2. **第 2 层 · 接手摘要层**：
    - `python3 tools/tm.py brief <卡号>`：自动置顶该卡的未消化蜂群留言，紧接「摘要 + 当前决定 + 注意事项 + 日志行数」。
    - `python3 tools/tm.py find <关键词>`：搜索头部、摘要、用户决定、注意事项与日志，仅列出命中的卡及一行命中位置。
 3. **第 3 层 · 完整全文与产物层**：
-   - `tasks/<domain>/<卡号>.md` 完整记录，以及 `artifacts/` 中的大文件、截图与导出产物。
+   - `tasks/<domain>/active/<卡号>.md` 完整记录，以及 `artifacts/` 中的大文件、截图与导出产物。
 
 ## 目录结构（英文骨架 + 正文按用户语言）
 
@@ -55,17 +55,18 @@
 ├── AGENTS.md                   # 给工作 AI 看的纯运行规则（自动镜像到 CLAUDE.md / GEMINI.md）
 ├── README.md / README.en.md    # 给人看的中英双语说明
 ├── INDEX.md                    # 第 1 层全局路由索引（脚本自动生成，勿手改）
+├── agents/
+│   ├── AGENT.template.md
+│   └── <role>/AGENT.md
 ├── tasks/
-│   ├── <domain>/               # 按领域分目录（如 net/、life/、work/）
-│   │   ├── INDEX.md            # 该领域专属索引（脚本自动生成）
-│   │   ├── <id>.md             # 任务卡：<domain>-<YYYYMMDD>-<slug>.md
-│   │   └── inbox/<id>/         # 蜂群暂存区：非负责人留言的独立小文件（零冲突）
-│   └── archive/                # 归档区（按年份存放）
-│       ├── INDEX.md            # 归档总索引（平时不读，查历史用）
-│       └── <YYYY>/
-├── roles/                      # 各岗位的长期说明（如 roles/netadmin.md）
-├── templates/                  # 结构参考模板（role.md、task.md，长期保留）
-├── artifacts/                  # 大体积交付物/截图/日志（已进 .gitignore）
+│   ├── ARCHIVE.md
+│   └── <domain>/
+│       ├── INDEX.md
+│       ├── active/<id>.md
+│       ├── archive/<YYYY>/<id>.md
+│       └── inbox/<id>/
+├── templates/task.md
+├── tests/                      # 仅源码版，含隔离测试样本
 └── tools/
     ├── setup.py                # 首次初始化（支持任意语言）、建首卡清示例、拼装独立角色入口
     └── tm.py                   # 7 条日常命令（new/brief/find/write/note/close/sync）+ 只读 check
@@ -91,7 +92,7 @@
    ```bash
    python3 tools/setup.py --role netadmin --out /path/to/netadmin-workspace --all-clients
    ```
-   将公共 `AGENTS.md` 与 `roles/netadmin.md` 拼装写入目标目录，不会覆盖共享仓库根目录。若多个 Bot 在 OpenMausBot 里共用本仓库目录，把各自 `roles/<角色>.md` 正文放入对应 Bot 的 `SOUL.md` 即可。
+   只写入指向工作库和岗位文件的短入口。旧入口有其他内容时拒绝覆盖。共享目录的助手可在自身配置中指向 `agents/<岗位短名>/AGENT.md`。
 
 3. **命令与环境说明**：
    - 运行 `python3 tools/tm.py -h` 或 `python3 tools/tm.py <子命令> -h` 查看参数与示例。默认使用 `python3`，若当前环境找不到 `python3`（如部分 Windows 环境）换用 `python` 或 `py`；多行内容推荐 `--file <utf8.txt>`。
@@ -110,3 +111,5 @@
 - Obsidian 可辅助检查库内链接。看板从索引和卡片生成，只读展示。语义检索作为可选工具。
 
 为避免误推模板，程序拦截 GitHub 上同名 agent-work 远端的日常写入。请把自己的私有数据仓库命名为其他名称，例如 my-agent-notes。该保护无法判断任意远端的可见性，请自行核对。不要直接将个人工作副本发布。
+
+按领域保存任务，交接只改变负责人。旧版卡片仍可原位查找，新归档写入所属领域。需要存放本地产物时自行创建 `artifacts/`，默认不参与同步。自动化测试请使用源码仓库。

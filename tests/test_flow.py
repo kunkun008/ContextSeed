@@ -12,12 +12,12 @@ class Flow(unittest.TestCase):
         self.addCleanup(t.cleanup)
         self.root=Path(t.name)
         self.d=self.root/"local"
-        for name in ("tasks","tools","templates","roles"):
-            shutil.copytree(ROOT/name,self.d/name)
+        for name in ("tasks","tools","templates","agents"):
+            shutil.copytree((ROOT/"tests/fixtures/tasks" if name=="tasks" else ROOT/name),self.d/name)
         for name in ("AGENTS.md","CLAUDE.md","GEMINI.md","INDEX.md",".gitignore"):
             shutil.copy(ROOT/name,self.d/name)
-        self.card=self.d/"tasks"/"demo"/(ID+".md")
-        self.inbox=self.card.parent/"inbox"/ID
+        self.card=self.d/"tasks"/"demo"/"active"/(ID+".md")
+        self.inbox=self.card.parent.parent/"inbox"/ID
 
     def cmd(self,*args,fail=False,setup=False):
         r=subprocess.run([sys.executable,"tools/setup.py" if setup else "tools/tm.py",*args],cwd=self.d,
@@ -50,6 +50,27 @@ class Flow(unittest.TestCase):
         self.assertNotIn("近似候选",self.cmd("find","--all","初始"))
         self.assertNotIn(key,self.cmd("find","--all","--domain","other","初始化"))
         self.assertIn("双向拉取",self.cmd("brief",key,"--full"))
+
+    def test_role_pointer(self):
+        target=self.root/"client"
+        args=("--role","netadmin","--out",str(target),"--all-clients")
+        self.cmd(*args,setup=True)
+        for name in ("AGENTS.md","CLAUDE.md","GEMINI.md"):
+            self.assertIn("agents/netadmin/AGENT.md",(target/name).read_text(encoding="utf8"))
+        (target/"AGENTS.md").write_text("local",encoding="utf8")
+        self.cmd(*args,setup=True,fail=True)
+        self.assertEqual((target/"AGENTS.md").read_text(),"local")
+
+    def test_legacy_layout(self):
+        self.card.rename(self.card.parent.parent/self.card.name)
+        old=self.d/"tasks/archive/2026"
+        old.mkdir(parents=True)
+        card=next((self.d/"tasks/demo/archive/2026").glob("*.md"))
+        card.rename(old/card.name)
+        self.assertIn(ID,self.cmd("brief",ID))
+        self.assertIn(card.stem,self.cmd("brief",card.stem))
+        self.assertIn(card.stem,self.cmd("find","--all","同步"))
+        self.cmd("check")
 
     def test_owner(self):
         self.cmd("write",ID,"log","--as","other","bad",fail=True)
@@ -102,6 +123,7 @@ class Flow(unittest.TestCase):
         self.cmd("note",ID,"--as",OWNER,"--ack",next(self.inbox.glob("*.md")).name)
         self.cmd("close",ID,"--done","--as",OWNER,"--expect-version",self.ver())
         self.assertFalse(self.card.exists())
+        self.assertTrue(list((self.d/"tasks/demo/archive").glob("*/"+ID+".md")))
         self.assertIn(ID,self.cmd("brief",ID))
 
     def test_setup(self):

@@ -19,9 +19,13 @@ LANG_LINE_RE = re.compile(r"^- \*\*(?:语言约定|Language)\*\*[：:].*$", re.M
 
 # 内置示例卡片精确路径（校验内置内容；若卡下有新增留言则整组保留，绝不整树删除 tasks/demo/）
 DEMO_BUNDLES: list[tuple[str, str, set[str]]] = [
-    ("demo-20261210-backup-audit", "tasks/demo/demo-20261210-backup-audit.md", {"20261210-091500-daily-a1b2.md"}),
-    ("demo-20261210-quick-check", "tasks/demo/demo-20261210-quick-check.md", set()),
-    ("demo-20261120-initial-setup", "tasks/archive/2026/demo-20261120-initial-setup.md", set()),
+    ("net-20261217-sync", "tasks/net/archive/2026/net-20261217-sync.md", set()),
+    ("net-20261217-backup", "tasks/net/active/net-20261217-backup.md", set()),
+    ("life-20261217-arrival", "tasks/life/archive/2026/life-20261217-arrival.md", set()),
+    ("life-20261217-monitor", "tasks/life/active/life-20261217-monitor.md", set()),
+    ("demo-20261210-backup-audit", "tasks/demo/active/demo-20261210-backup-audit.md", {"20261210-091500-daily-a1b2.md"}),
+    ("demo-20261210-quick-check", "tasks/demo/active/demo-20261210-quick-check.md", set()),
+    ("demo-20261120-initial-setup", "tasks/demo/archive/2026/demo-20261120-initial-setup.md", set()),
 ]
 
 
@@ -46,27 +50,37 @@ def update_agents_language(lang: str) -> bool:
 
 
 def compile_role_entry(role_name: str, out_dir: Path, mirror_clients: bool) -> list[Path]:
-    base, role = ROOT / "AGENTS.md", tm.ROLES_DIR / f"{role_name}.md"
-    if not base.exists() or not role.exists():
-        tm.die(f"找不到入口或岗位文件：{role}")
-    combined = f"<!-- 由 tools/setup.py 拼装：AGENTS.md + roles/{role_name}.md -->\n\n{base.read_text(encoding='utf-8').strip()}\n\n---\n\n{role.read_text(encoding='utf-8').strip()}\n"
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+",role_name):
+        tm.die("非法岗位短名")
+    role = tm.ROLES_DIR / role_name / "AGENT.md"
+    if not role.is_file():
+        role = ROOT / "roles" / f"{role_name}.md"
+    if not role.is_file():
+        tm.die("找不到岗位说明")
+    combined = (f"处理此岗位任务时，在工作库 `{ROOT}` 下读取 `AGENTS.md` 和 "
+                f"`{role.relative_to(ROOT).as_posix()}`，并在该库根目录运行任务命令。\n")
+    names = ["AGENTS.md","CLAUDE.md","GEMINI.md"] if mirror_clients else ["AGENTS.md"]
+    for name in names:
+        dst = out_dir/name
+        if dst.is_symlink() or (dst.exists() and dst.read_text(encoding="utf8")!=combined):
+            tm.die(f"已有不同内容，拒绝覆盖：{dst}")
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
-    for name in (["AGENTS.md", "CLAUDE.md", "GEMINI.md"] if mirror_clients else ["AGENTS.md"]):
+    for name in names:
         dst = out_dir / name
         tm.atomic_write(dst, combined)
         written.append(dst)
     return written
 
 
-BUILTIN_HASH = {'demo-20261120-initial-setup.md': 'e4d4ff37c27571fbaae9359867b0611976d1d3b4138f4f0ac68b45562dafd6bd', 'demo-20261210-backup-audit.md': '2d4a36de3cdc07aadfb2c97b102b8dda226fa6f2401dd9c14980571f523a25dd', 'demo-20261210-quick-check.md': '6074fe1ea36318dee1599369c21cea2ad9eea2e4e4d6a103028025224cc11401', '20261210-091500-daily-a1b2.md': 'f746b364d728af3608d006b69407df58f71d5af1fb425487cec2be467fcb3fe9'}
+BUILTIN_HASH = {"net-20261217-sync.md":"ae4e8514b34a5ed47515f43d2a99e6d582c6c9ae806c51720079127f1abd5357", "net-20261217-backup.md":"46e998508da5c648f1e1e21731dbec49a11479188c316166ec769f1ad9bf1025", "life-20261217-arrival.md":"eb07b3839fe0d8d1ba35e7a97ad5a0043c37d0478479fecafd740e7704f350c5", "life-20261217-monitor.md":"5214f44c96ba65ef321ccc8f36315a35a21f50a65f234822e0b22cf2eb3f5aa4", 'demo-20261120-initial-setup.md': 'e4d4ff37c27571fbaae9359867b0611976d1d3b4138f4f0ac68b45562dafd6bd', 'demo-20261210-backup-audit.md': '2d4a36de3cdc07aadfb2c97b102b8dda226fa6f2401dd9c14980571f523a25dd', 'demo-20261210-quick-check.md': '6074fe1ea36318dee1599369c21cea2ad9eea2e4e4d6a103028025224cc11401', '20261210-091500-daily-a1b2.md': 'f746b364d728af3608d006b69407df58f71d5af1fb425487cec2be467fcb3fe9'}
 
 def clean_demo() -> tuple[list[Path], list[str]]:
     removed, preserved = [], []
     with tm.repo_lock():
         for tid, card_rel, builtin_notes in DEMO_BUNDLES:
             fp = ROOT / card_rel
-            notes = tm.inbox_notes(tid) if not card_rel.startswith("tasks/archive/") else []
+            notes = tm.inbox_notes(tid) if "/archive/" not in card_rel else []
             extra = [np for np in notes if np.name not in builtin_notes]
             if any(x.is_symlink() or hashlib.sha256(x.read_text(encoding="utf-8").encode()).hexdigest()!=BUILTIN_HASH.get(x.name) for x in [fp,*notes] if x.exists()):
                 preserved.append(f"{card_rel}（内容已修改）")
@@ -145,7 +159,7 @@ def main() -> None:
     ap.add_argument("--first-next", default="梳理第一步")
     ap.add_argument("--first-light", action="store_true")
     ap.add_argument("--clean-demo", action="store_true")
-    ap.add_argument("--role", help="拼装指定岗位（roles/<角色>.md）")
+    ap.add_argument("--role", help="拼装指定岗位（agents/<角色>/AGENT.md）")
     ap.add_argument("--out", help="配合 --role：输出目录")
     ap.add_argument("--all-clients", action="store_true")
     args = ap.parse_args()

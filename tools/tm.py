@@ -39,8 +39,8 @@ TZ = dt.timezone(dt.timedelta(hours=8))
 ROOT = Path(os.environ.get("TM_ROOT", Path(__file__).resolve().parent.parent)).resolve()
 TASKS_DIR = ROOT / "tasks"
 ARCHIVE_DIR = TASKS_DIR / "archive"
-ARCHIVE_INDEX = ARCHIVE_DIR / "INDEX.md"
-ROLES_DIR = ROOT / "roles"
+ARCHIVE_INDEX = TASKS_DIR / "ARCHIVE.md"
+ROLES_DIR = ROOT / "agents"
 INDEX_FILE = ROOT / "INDEX.md"
 LOCK_FILE = ROOT / ".tm.lock"
 LOCAL_CFG = ROOT / ".tm-local.json"
@@ -393,7 +393,7 @@ def dump_card(head: dict[str, str], title_line: str, sections: dict[str, str]) -
 
 
 def active_card_path(tid: str) -> Path:
-    return TASKS_DIR / domain_of(tid) / f"{tid}.md"
+    return TASKS_DIR / domain_of(tid) / "active" / f"{tid}.md"
 
 
 def inbox_dir_for(tid: str) -> Path:
@@ -409,18 +409,27 @@ def locate_card(tid: str, include_archive: bool = True) -> Path | None:
     p = active_card_path(tid)
     if p.exists():
         return p
-    if include_archive and ARCHIVE_DIR.is_dir():
-        for ap in sorted(ARCHIVE_DIR.rglob(f"{tid}.md")):
-            return ap
+    old = p.parent.parent / p.name
+    if old.is_file():
+        return old
+    if include_archive:
+        for base in (p.parent.parent / "archive", ARCHIVE_DIR):
+            for ap in sorted(base.rglob(f"{tid}.md")):
+                return ap
     return None
 
 
 def is_archived_path(p: Path) -> bool:
-    try:
-        p.resolve().relative_to(ARCHIVE_DIR.resolve())
-        return True
-    except ValueError:
-        return False
+    return "archive" in p.relative_to(TASKS_DIR).parts[:-1]
+
+
+def archived_paths():
+    return sorted(p for base in [ARCHIVE_DIR, *(d/"archive" for d in domain_dirs())]
+                  for p in base.rglob("*.md"))
+
+
+def active_paths(d):
+    return sorted([*d.glob("*.md"), *(d/"active").glob("*.md")])
 
 
 def load_card(tid: str, include_archive: bool = True) -> tuple[Path, dict[str, str], str, dict[str, str]]:
@@ -453,11 +462,11 @@ def _read_cards(paths: list[Path]) -> list[tuple[Path, dict[str, str], str, dict
 
 
 def all_active_cards() -> list[tuple[Path, dict[str, str], str, dict[str, str]]]:
-    return _read_cards([p for d in domain_dirs() for p in sorted(d.glob("*.md"))])
+    return _read_cards([p for d in domain_dirs() for p in active_paths(d)])
 
 
 def all_archived_cards() -> list[tuple[Path, dict[str, str], str, dict[str, str]]]:
-    return _read_cards(sorted(ARCHIVE_DIR.rglob("*.md"))) if ARCHIVE_DIR.is_dir() else []
+    return _read_cards(archived_paths())
 
 
 def iter_all_cards(include_archive: bool = True) -> list[dict]:
@@ -493,7 +502,7 @@ def cap_lines(items: list[str], cap: int, hint: str) -> list[str]:
 
 
 def rebuild_indexes() -> list[Path]:
-    """重建根 INDEX.md（恒定长度路由表）、各领域 INDEX.md 与归档总索引 tasks/archive/INDEX.md。"""
+    """重建根 INDEX.md（恒定长度路由表）、各领域 INDEX.md 与归档总索引 tasks/ARCHIVE.md。"""
     TASKS_DIR.mkdir(parents=True, exist_ok=True)
     today = dt.datetime.now(TZ).date()
     active_cards, archived_cards = all_active_cards(), all_archived_cards()
@@ -525,7 +534,7 @@ def rebuild_indexes() -> list[Path]:
             key=lambda x: (parse_ts_key(x[1].get("updated", "")), x[0].name), reverse=True,
         )[:5]
         has_inbox = (dom_dir / "inbox").is_dir() and any((dom_dir / "inbox").rglob("*.md"))
-        if not dom_cards and not has_inbox and not recent_arch:
+        if not dom_cards and not has_inbox and not dom_arch:
             if dom_idx.exists():
                 dom_idx.unlink()
                 touched.append(dom_idx)
@@ -564,7 +573,7 @@ def rebuild_indexes() -> list[Path]:
 
         d_lines = [
             f"# 领域索引：{dom}（脚本自动生成，勿手改）", "",
-            f"活跃：**{act_cnt} 张**（等用户 {len(d_groups['waiting'])} / 进行中 {len(d_groups['active'])} / 待接手 {len(d_groups['handoff'])}）｜归档：**{len(dom_arch)} 张**（全部见 `tasks/archive/INDEX.md`）", "",
+            f"活跃：**{act_cnt} 张**（等用户 {len(d_groups['waiting'])} / 进行中 {len(d_groups['active'])} / 待接手 {len(d_groups['handoff'])}）｜归档：**{len(dom_arch)} 张**（全部见 `tasks/ARCHIVE.md`）", "",
         ]
         if d_unread:
             d_lines += ["## 未读蜂群留言提醒", *d_unread, ""]
@@ -605,13 +614,13 @@ def rebuild_indexes() -> list[Path]:
         ARCHIVE_INDEX.unlink()
         touched.append(ARCHIVE_INDEX)
 
-    roles = sorted(p.stem for p in ROLES_DIR.glob("*.md")) if ROLES_DIR.is_dir() else []
-    arch_ptr = f"`tasks/archive/INDEX.md`（共 {len(archived_cards)} 张）" if archived_cards else "暂无归档"
+    roles = sorted(p.parent.name for p in ROLES_DIR.glob("*/AGENT.md")) if ROLES_DIR.is_dir() else []
+    arch_ptr = f"`tasks/ARCHIVE.md`（共 {len(archived_cards)} 张）" if archived_cards else "暂无归档"
     g_lines = [
         "# 全局路由索引 INDEX（第 1 层 · 脚本自动生成，勿手改）", "",
         "专岗 AI 开工直接读本领域 `tasks/<domain>/INDEX.md`；总控或首次接手先看本页领域路由，再进对应领域索引或用 `tm.py find` 找卡。", "",
         f"- 活跃任务：**{sum(counts.values())} 张**（等用户 {counts['waiting']} / 进行中 {counts['active']} / 待接手 {counts['handoff']}）｜未读留言卡：**{len(g_unread)} 张**｜待沉淀：**{len(g_settle)} 张**｜归档：{arch_ptr}",
-        f"- 岗位说明：{('、'.join(f'`roles/{r}.md`' for r in roles) if roles else '无')}", "",
+        f"- 岗位说明：{('、'.join(f'`agents/{r}/AGENT.md`' for r in roles) if roles else '无')}", "",
     ]
     if g_unread:
         g_lines += ["## 未读蜂群留言提醒", *cap_lines(g_unread, ROOT_LIST_CAP, "见各领域 INDEX.md"), ""]
@@ -981,7 +990,9 @@ def cmd_close(a: argparse.Namespace) -> None:
 
         targets: list[Path] = []
         if archive_card:
-            dst = ARCHIVE_DIR / dt.datetime.now(TZ).strftime("%Y") / p.name
+            dst = TASKS_DIR / domain_of(a.id) / "archive" / dt.datetime.now(TZ).strftime("%Y") / p.name
+            if not dst.resolve().is_relative_to(TASKS_DIR.resolve()) or dst.exists():
+                die("归档位置异常，请检查重复卡号和路径。",2)
             atomic_write(dst, out)
             p.unlink()
             targets.extend([p, dst])
@@ -1007,7 +1018,7 @@ def dirty_files() -> list[str]:
 
 
 def is_derived_index(rel: str) -> bool:
-    return rel in ("INDEX.md", "tasks/archive/INDEX.md") or bool(re.fullmatch(r"tasks/[^/]+/INDEX\.md", rel))
+    return rel in ("INDEX.md", "tasks/ARCHIVE.md") or bool(re.fullmatch(r"tasks/[^/]+/INDEX\.md", rel))
 
 
 def pull_rebase(remote: str, branch: str) -> str | None:
@@ -1139,7 +1150,7 @@ def protect_origin():
 def cmd_check(a: argparse.Namespace) -> None:
     errors, warnings, active_titles, today = [], [], [], dt.datetime.now(TZ).date()
     for dom_dir in domain_dirs():
-        for p in sorted(dom_dir.glob("*.md")):
+        for p in active_paths(dom_dir):
             if p.name == "INDEX.md":
                 continue
             text = p.read_text(encoding="utf-8", errors="replace")
@@ -1173,8 +1184,8 @@ def cmd_check(a: argparse.Namespace) -> None:
                         errors.append(f"{rel_str(np)}: 命中疑似敏感信息（{'、'.join(nhits)}）")
                 warnings.append(f"{rel_str(p)}: 暂存区有 {len(notes)} 条未消化留言")
 
-    if ARCHIVE_DIR.is_dir():
-        for p in sorted(ARCHIVE_DIR.rglob("*.md")):
+    if paths := archived_paths():
+        for p in paths:
             if p.name == "INDEX.md":
                 continue
             text = p.read_text(encoding="utf-8", errors="replace")
@@ -1194,7 +1205,7 @@ def cmd_check(a: argparse.Namespace) -> None:
     if a.kb_root:
         pages=kb_index(a.kb_root)
         for path in sorted((ROOT/"tasks").rglob("*.md")):
-            if path.name=="INDEX.md" or "inbox" in path.relative_to(ROOT).parts: continue
+            if path in (ARCHIVE_INDEX, ARCHIVE_DIR / "INDEX.md") or path.name=="INDEX.md" or "inbox" in path.relative_to(ROOT).parts: continue
             h,_,_=parse_card(path.read_text(encoding="utf-8"),rel_str(path))
             key=h.get("kb","none")
             if key and key!="none":
