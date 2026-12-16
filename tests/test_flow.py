@@ -41,6 +41,16 @@ class Flow(unittest.TestCase):
         self.write(v,"旧进度",True)
         self.assertNotIn("旧进度",self.card.read_text(encoding="utf8"))
 
+    def test_archive_search(self):
+        key="demo-20261120-initial-setup"
+        self.assertNotIn(key,self.cmd("find","初始化"))
+        out=self.cmd("find","--all","初始化")
+        self.assertIn("近似候选",out)
+        self.assertIn(key,out)
+        self.assertNotIn("近似候选",self.cmd("find","--all","初始"))
+        self.assertNotIn(key,self.cmd("find","--all","--domain","other","初始化"))
+        self.assertIn("双向拉取",self.cmd("brief",key,"--full"))
+
     def test_owner(self):
         self.cmd("write",ID,"log","--as","other","bad",fail=True)
 

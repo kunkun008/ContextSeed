@@ -1,6 +1,6 @@
 # 岗位说明：协作示例（`daily`）
 
-- **归属领域**：`life`（开工先读 `tasks/life/INDEX.md`）
+- **归属领域**：`life`（若领域索引尚未生成，先读根 INDEX.md，内置示例在 demo 领域。已有领域先读 `tasks/life/INDEX.md`）
 - **默认署名（`--as`）**：`协作示例`
 
 ## 职责与边界

@@ -775,6 +775,7 @@ def _clip_hit_line(line: str, terms: list[str], limit: int = 80) -> str:
 def cmd_find(a: argparse.Namespace) -> None:
     terms = [t.lower() for t in (a.terms or [])]
     matched = 0
+    candidates = []
     for p, h, _, secs in all_active_cards() + (all_archived_cards() if a.all else []):
         st = STATUS_ALIASES.get(h.get("status", "active").lower(), "active")
         if not a.all and st in ("done", "cancelled"):
@@ -789,6 +790,12 @@ def cmd_find(a: argparse.Namespace) -> None:
         parts = [("头部", head_text)] + [(sec, secs.get(sec, "")) for sec in ALL_SECTIONS if secs.get(sec, "").strip()]
         parts += [(sec, val) for sec, val in secs.items() if sec not in ALL_SECTIONS and val.strip()]
         hay = "\n".join(body for _, body in parts).lower()
+        if len(terms)==1 and re.fullmatch(r"[\u4e00-\u9fff]{3,}",terms[0]) and len(candidates)<5:
+            term = terms[0]
+            for part in (term[:-1], term[1:]):
+                if part in h.get("title",""):
+                    candidates.append((part,h["id"],h["title"]))
+                    break
         if all(t in hay for t in terms):
             tid = h.get("id", "")
             notes = inbox_notes(tid) if not is_archived_path(p) and CARD_ID_RE.match(tid) else []
@@ -818,6 +825,10 @@ def cmd_find(a: argparse.Namespace) -> None:
             matched += 1
     if not matched:
         print("（未找到匹配的任务卡）")
+        if not a.all:
+            print("查历史请加 --all，也可缩短关键词。")
+        for part, tid, title in candidates:
+            print(f"仅标题近似候选「{part}」：{tid}｜{title}。用 brief 核实后再判断。")
 
 
 def cmd_write(a: argparse.Namespace) -> None:

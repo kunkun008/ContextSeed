@@ -1,6 +1,6 @@
 # 岗位说明：运维示例（`netadmin`）
 
-- **归属领域**：`net`（开工先读 `tasks/net/INDEX.md`）
+- **归属领域**：`net`（若领域索引尚未生成，先读根 INDEX.md，内置示例在 demo 领域。已有领域先读 `tasks/net/INDEX.md`）
 - **默认署名（`--as`）**：`运维示例`
 
 ## 职责与边界
