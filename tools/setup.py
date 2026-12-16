@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -16,7 +17,7 @@ import tm  # noqa: E402
 
 LANG_LINE_RE = re.compile(r"^- \*\*(?:语言约定|Language)\*\*[：:].*$", re.M)
 
-# 内置示例卡片精确路径（不硬编码哈希，改示例文案无需同步改脚本；若卡下有新增留言则整组保留，绝不整树删除 tasks/demo/）
+# 内置示例卡片精确路径（校验内置内容；若卡下有新增留言则整组保留，绝不整树删除 tasks/demo/）
 DEMO_BUNDLES: list[tuple[str, str, set[str]]] = [
     ("demo-20261210-backup-audit", "tasks/demo/demo-20261210-backup-audit.md", {"20261210-091500-daily-a1b2.md"}),
     ("demo-20261210-quick-check", "tasks/demo/demo-20261210-quick-check.md", set()),
@@ -58,6 +59,8 @@ def compile_role_entry(role_name: str, out_dir: Path, mirror_clients: bool) -> l
     return written
 
 
+BUILTIN_HASH = {'demo-20261120-initial-setup.md': 'e4d4ff37c27571fbaae9359867b0611976d1d3b4138f4f0ac68b45562dafd6bd', 'demo-20261210-backup-audit.md': '2d4a36de3cdc07aadfb2c97b102b8dda226fa6f2401dd9c14980571f523a25dd', 'demo-20261210-quick-check.md': '6074fe1ea36318dee1599369c21cea2ad9eea2e4e4d6a103028025224cc11401', '20261210-091500-daily-a1b2.md': 'f746b364d728af3608d006b69407df58f71d5af1fb425487cec2be467fcb3fe9'}
+
 def clean_demo() -> tuple[list[Path], list[str]]:
     removed, preserved = [], []
     with tm.repo_lock():
@@ -65,6 +68,9 @@ def clean_demo() -> tuple[list[Path], list[str]]:
             fp = ROOT / card_rel
             notes = tm.inbox_notes(tid) if not card_rel.startswith("tasks/archive/") else []
             extra = [np for np in notes if np.name not in builtin_notes]
+            if any(x.is_symlink() or hashlib.sha256(x.read_text(encoding="utf-8").encode()).hexdigest()!=BUILTIN_HASH.get(x.name) for x in [fp,*notes] if x.exists()):
+                preserved.append(f"{card_rel}（内容已修改）")
+                continue
             if extra:
                 preserved.append(f"{card_rel}（含新增留言 {len(extra)} 条）")
                 continue
@@ -184,6 +190,7 @@ def main() -> None:
                 first_next = input(f"下一步是什么？[默认 {first_next}]：").strip() or first_next
 
     configure_remote(detach_origin, remote_url)
+    tm.protect_origin()
     with tm.repo_lock():
         tm.atomic_write(tm.LOCAL_CFG, json.dumps({"language": lang, "default_actor": actor}, ensure_ascii=False, indent=2) + "\n")
         agents_changed = update_agents_language(lang)

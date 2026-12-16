@@ -677,6 +677,7 @@ def cmd_new(a: argparse.Namespace) -> None:
         f"- 目标：{a.title.strip()}\n- 现状：刚开卡\n- 下一步：{nxt}" if a.light
         else f"- 目标：{a.title.strip()}\n- 现状：刚开卡\n- 阻塞：无\n- 下一步：{nxt}\n- 产物：无"
     )
+    summary=normalize_step(summary,nxt)
     head = {
         "id": tid, "title": a.title.strip(), "domain": dom, "owner": owner, "status": "active",
         "next": nxt, "updated": f"{now_str()} {owner}", "kb": (a.kb or "none").strip(), "settle": "none", "tags": (a.tags or "").strip(),
@@ -692,8 +693,48 @@ def cmd_new(a: argparse.Namespace) -> None:
     print(f"已开{'轻卡' if a.light else '标准卡'}：{tid}（{rel_str(p)}）")
 
 
+import hashlib
+
+STEP = re.compile(r"^[ \t]*(?:[-*][ \t]*)?(?:next|下一步)[：:][ \t]*(.*)$",re.I|re.M)
+
+def normalize_step(text, expected):
+    if any(x.strip()!=expected.strip() for x in STEP.findall(text)):
+        die("正文下一步与卡头冲突，请核对后用 write 更新摘要和 --next。",2)
+    result=STEP.sub("",text).strip()
+    if not result:
+        die("摘要不能只有下一步。",2)
+    return result
+
+def revision(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+def guard_revision(a,p):
+    if a.expect_version != revision(p):
+        die("缺少版本或任务已更新，请重新 brief 核对后传 --expect-version。",2)
+
+def active_decisions(text):
+    active={}
+    for row in re.split(r"(?m)(?=^- \[\d+\] )", text.strip()):
+        if not row: continue
+        m=re.match(r"^- \[(\d+)\] ",row)
+        key=m[1] if m else row
+        old=re.search(r" ⟦替代:(\d+)⟧$",row.rstrip())
+        if old:
+            active.pop(old[1],None)
+        active[key]=row.strip()
+    return active
+
 def cmd_brief(a: argparse.Namespace) -> None:
+    with repo_lock():
+        show_brief(a)
+
+def show_brief(a):
+    if a.log<0: die("日志行数不能为负",2)
     p, head, _, sections = load_card(a.id, include_archive=True)
+    print("version:",revision(p))
+    steps=STEP.findall(sections.get("摘要",""))
+    if any(v.strip()!=head.get("next") for v in steps):
+        print("警告：下一步冲突，核对原卡前暂停执行。")
     tid = head.get("id", a.id)
     notes = inbox_notes(tid) if not is_archived_path(p) and CARD_ID_RE.match(tid) else []
     st_cn = STATUS_LABELS.get(STATUS_ALIASES.get(head.get("status", "active").lower(), "active"), head.get("status", "-"))
@@ -710,13 +751,15 @@ def cmd_brief(a: argparse.Namespace) -> None:
         print()
     print("【摘要】\n" + (sections.get("摘要", "（空）") or "（空）"))
     if sections.get("用户决定"):
-        print("\n【用户决定】\n" + sections["用户决定"])
+        print("\n【当前决定】\n" + "\n".join(active_decisions(sections["用户决定"]).values()))
+        if a.full: print("\n【决定历史】\n"+sections["用户决定"])
     if sections.get("注意事项"):
         print("\n【注意事项】\n" + sections["注意事项"])
     logs = [l for l in sections.get("日志", "").splitlines() if l.strip()]
     if logs:
-        print(f"\n【最近日志（显示 {min(10, len(logs))}/{len(logs)} 条）】\n" + "\n".join(logs[-10:]))
-
+        print(f"历史日志 {len(logs)} 行（--full 或 --log N）")
+        if a.full or a.log>0:
+            print("\n".join(logs if a.full else logs[-a.log:]))
 
 def _clip_hit_line(line: str, terms: list[str], limit: int = 80) -> str:
     s = re.sub(r"\s+", " ", line).strip()
@@ -791,13 +834,28 @@ def cmd_write(a: argparse.Namespace) -> None:
     with repo_lock():
         p, head, title_line, sections = load_card(a.id, include_archive=False)
         require_owner(head, who, a.id, f"write {sec}", force=a.force)
+        if "⟦替代:" in content or re.search(r"(?m)^- \[\d+\] ",content):
+            die("保留标记不能手写。",2)
+        if (a.replaces or a.source or a.kind) and sec!="用户决定": die("仅用户决定可标来源或替代。",2)
+        if sec=="用户决定":
+            if not a.kind or not a.source or not a.source.strip(): die("请提供 --kind 原话|转述 和 --source 来源。",2)
+            if any(x in a.source for x in ("\n","\r","⟦")): die("来源格式错误",2)
+            content=f"【{a.kind} · {a.source}】{content}"
+            if a.replaces:
+                guard_revision(a,p)
+                if a.replaces not in active_decisions(sections.get(sec,"")): die("目标决定已失效或不存在",2)
+                content+=f" ⟦替代:{a.replaces}⟧"
+                sections["日志"]=(sections.get("日志","")+"\n- "+now_str()+" 决定变更前摘要："+sections["摘要"].replace("\n"," / ")+" 下一步："+head["next"]).strip()
+                sections["摘要"]="- 现状：决定已变更，待核对摘要与注意事项。"
+                head["next"]="核对最新决定与限制后重写摘要"
         orig_sections = dict(sections)
         if sec == "摘要":
-            sections["摘要"] = content
+            guard_revision(a,p)
             if a.next:
                 head["next"] = a.next.strip()
             elif m_next := re.search(r"^- (?:Next|next|下一步)[：:]\s*(.+)$", content, re.M):
                 head["next"] = m_next.group(1).strip()
+            sections["摘要"] = normalize_step(content,head["next"])
             if a.status:
                 head["status"] = normalize_status(a.status)
             if a.kb:
@@ -832,15 +890,9 @@ def cmd_note(a: argparse.Namespace) -> None:
         if a.ack or a.ack_all:
             require_owner(head, who, a.id, "note --ack", force=a.force)
             valid = {np.name: np for np in inbox_notes(a.id)}
-            if a.ack_all:
-                targets = list(valid.values())
-                if not targets:
-                    print(f"{a.id} 当前没有未读暂存留言。")
-                    return
-            else:
-                if "/" in a.ack or "\\" in a.ack or ".." in a.ack or a.ack not in valid:
-                    die(f"非法或不存在的暂存文件名「{a.ack}」。", 2)
-                targets = [valid[a.ack]]
+            if a.ack_all: die("已停用批量确认，请逐条 --ack 文件名。",2)
+            if a.ack not in valid: die("留言不存在",2)
+            targets=[valid[a.ack]]
             for tp in targets:
                 tp.unlink()
             if d.is_dir() and not any(d.iterdir()):
@@ -869,6 +921,8 @@ def cmd_close(a: argparse.Namespace) -> None:
     settle_only = bool(a.settle) and not any([a.owner, a.done, a.cancel, a.status, a.next, a.summary])
     with repo_lock():
         p, head, title_line, sections = load_card(a.id, include_archive=settle_only)
+        guard_revision(a,p)
+        sections["摘要"]=normalize_step(sections["摘要"],head["next"])
         already_archived = is_archived_path(p)
         is_claim = STATUS_ALIASES.get(head.get("status", "").lower(), "") == "handoff" and a.owner and a.owner.strip() == who
         if not (is_claim or (already_archived and settle_only)):
@@ -899,7 +953,7 @@ def cmd_close(a: argparse.Namespace) -> None:
             die("请至少指定一项变更（--done / --cancel / --status / --owner / --settle / --next）。")
 
         if archive_card and inbox_notes(a.id):
-            die(f"无法归档 {a.id}：暂存区还有 {len(inbox_notes(a.id))} 条未消化留言。请先核对并用 `tm.py note {a.id} --ack-all` 清理。", 2)
+            die(f"无法归档 {a.id}：暂存区还有 {len(inbox_notes(a.id))} 条未消化留言。请先核对并用 `tm.py note {a.id} --ack <文件名>` 清理。", 2)
 
         if a.summary:
             clean_sum = sanitize_section_body(a.summary)
@@ -1049,6 +1103,28 @@ def cmd_sync(a: argparse.Namespace) -> None:
             git_commit_paths("sync rebuild after retry pull", [*rebuild_indexes(), *sync_entry_mirrors()])
 
 
+def kb_index(root):
+    root=Path(root).resolve()
+    if not root.is_dir(): die("知识库目录不存在",2)
+    result={}
+    for page in sorted(root.rglob("*.md")):
+        if not page.resolve().is_relative_to(root): continue
+        front=page.read_text(encoding="utf-8-sig").split("---",2)
+        if len(front)!=3 or front[0].strip(): continue
+        match=re.search(r"(?m)^id:[ \t]*([A-Za-z0-9._-]+)[ \t]*$", front[1])
+        if match:
+            key=match[1]
+            if key in result: die("知识 ID 重复："+key,2)
+            result[key]=page.relative_to(root)
+    return result
+
+def protect_origin():
+    if in_git_repo():
+        remote=run_git("remote","get-url","--push","origin").stdout.strip().lower()
+        if re.search(r"github[.]com[:/][^/]+/agent-work(?:\.git)?/?$",remote):
+            die("请先通过 setup.py --detach-origin 断开模板仓库，或切换至自己的私有仓库。",2)
+
+
 def cmd_check(a: argparse.Namespace) -> None:
     errors, warnings, active_titles, today = [], [], [], dt.datetime.now(TZ).date()
     for dom_dir in domain_dirs():
@@ -1070,6 +1146,8 @@ def cmd_check(a: argparse.Namespace) -> None:
                 errors.append(f"{rel_str(p)}: 卡号领域前缀与文件夹({dom_dir.name})不一致")
             if not sections.get("摘要", "").strip():
                 errors.append(f"{rel_str(p)}: 缺少「## 摘要」或内容为空")
+            if any(v.strip()!=head.get("next") for v in STEP.findall(sections.get("摘要",""))):
+                errors.append(f"{rel_str(p)}: 下一步冲突")
             if LEGACY_PATH_RE.search(text):
                 warnings.append(f"{rel_str(p)}: 含过期路径前缀")
             if STATUS_ALIASES.get(head.get("status", "").lower(), "") in ACTIVE_STATUSES:
@@ -1102,6 +1180,15 @@ def cmd_check(a: argparse.Namespace) -> None:
             if s1 and s2 and len(s1 & s2) / min(len(s1), len(s2)) >= 0.7:
                 warnings.append(f"相近活跃标题：{active_titles[i][0]} 与 {active_titles[j][0]}，建议确认是否重复开卡")
 
+    if a.kb_root:
+        pages=kb_index(a.kb_root)
+        for path in sorted((ROOT/"tasks").rglob("*.md")):
+            if path.name=="INDEX.md" or "inbox" in path.relative_to(ROOT).parts: continue
+            h,_,_=parse_card(path.read_text(encoding="utf-8"),rel_str(path))
+            key=h.get("kb","none")
+            if key and key!="none":
+                if key not in pages: errors.append(f"{rel_str(path)}: 未找到知识 ID {key}")
+                else: print(f"{h['id']} → {pages[key]}")
     print(f"只读巡检完成：{len(errors)} 错误，{len(warnings)} 警告")
     for e in errors:
         print(f"  [错] {e}")
@@ -1128,8 +1215,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--light", action="store_true")
     s.set_defaults(fn=cmd_new)
 
-    s = sp.add_parser("brief", help="读接手包（置顶未读蜂群留言 + 摘要 + 用户决定 + 注意事项 + 最近日志）", epilog="示例：python3 tools/tm.py brief net-20261210-openclaw")
+    s = sp.add_parser("brief", help="读接手包（置顶未读蜂群留言 + 摘要 + 用户决定 + 注意事项 + 日志行数）", epilog="示例：python3 tools/tm.py brief net-20261210-openclaw")
     s.add_argument("id")
+    s.add_argument("--full",action="store_true")
+    s.add_argument("--log",type=int,default=0)
     s.set_defaults(fn=cmd_brief)
 
     s = sp.add_parser("find", help="找卡（搜头部/摘要/用户决定/注意事项/日志；支持 --domain / --owner / --tag / --all）", epilog="示例：python3 tools/tm.py find --domain net openclaw")
@@ -1140,7 +1229,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--all", action="store_true")
     s.set_defaults(fn=cmd_find)
 
-    s = sp.add_parser("write", help="写卡（默认校验负责人；用户决定/注意事项/日志只追加；摘要只替换摘要节）", epilog="示例：python3 tools/tm.py write net-20261210-openclaw 用户决定 --as 运维示例 '\"保留\"'")
+    s = sp.add_parser("write", help="写卡（默认校验负责人；用户决定/注意事项/日志只追加；摘要只替换摘要节）", epilog="示例：python3 tools/tm.py write net-20261210-openclaw 用户决定 --kind 原话 --source demo --as 运维示例 '\"保留\"'")
     s.add_argument("id")
     s.add_argument("section", help="摘要 / 用户决定 / 注意事项 / 日志（亦接受英文）")
     s.add_argument("text", nargs="*")
@@ -1151,6 +1240,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--kb")
     s.add_argument("--tags")
     s.add_argument("--force", action="store_true")
+    s.add_argument("--expect-version")
+    s.add_argument("--replaces")
+    s.add_argument("--source")
+    s.add_argument("--kind", choices=["原话","转述"])
     s.set_defaults(fn=cmd_write)
 
     s = sp.add_parser("note", help="蜂群暂存区：给他人任务卡留独立留言（零冲突），或 --ack 清理", epilog="示例：python3 tools/tm.py note net-20261210-openclaw --as 协作示例 '用户决定保留'")
@@ -1159,11 +1252,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--file")
     s.add_argument("--as", dest="who")
     s.add_argument("--ack")
-    s.add_argument("--ack-all", action="store_true")
+    s.add_argument("--ack-all", action="store_true",help=argparse.SUPPRESS)
     s.add_argument("--force", action="store_true")
     s.set_defaults(fn=cmd_note)
 
-    s = sp.add_parser("close", help="改状态 / 换负责人 / 结案归档 / 标待沉淀（支持已归档卡纯 --settle）", epilog="示例：python3 tools/tm.py close net-20261210-openclaw --as 运维示例 --done --settle pending")
+    s = sp.add_parser("close", help="改状态 / 换负责人 / 结案归档 / 标待沉淀（支持已归档卡纯 --settle）", epilog="示例：python3 tools/tm.py close net-20261210-openclaw --expect-version VERSION --as 运维示例 --done --settle pending")
     s.add_argument("id")
     s.add_argument("--as", dest="who")
     s.add_argument("--owner")
@@ -1175,6 +1268,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--force", action="store_true")
     s.add_argument("--settle")
     s.add_argument("--summary")
+    s.add_argument("--expect-version",required=True)
     s.set_defaults(fn=cmd_close)
 
     s = sp.add_parser("sync", help="多端同步 origin（pull --rebase --no-autostash → 重建三级索引/镜像 → push → 提示未读留言）")
@@ -1184,6 +1278,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sp.add_parser("check", help="只读巡检")
     s.add_argument("--strict", action="store_true")
+    s.add_argument("--kb-root",help="按知识页 id 校验活跃和归档任务的 kb 引用")
     s.set_defaults(fn=cmd_check)
     return p
 
@@ -1191,7 +1286,7 @@ def build_parser() -> argparse.ArgumentParser:
 def normalize_argv(argv: list[str]) -> list[str]:
     if not argv or argv[0] not in ("write", "note") or any(x in ("-h", "--help") for x in argv):
         return argv
-    val_opts = {"--as", "--next", "--status", "--kb", "--tags", "--file"} if argv[0] == "write" else {"--as", "--ack", "--file"}
+    val_opts = {"--expect-version","--replaces","--kind","--source","--as", "--next", "--status", "--kb", "--tags", "--file"} if argv[0] == "write" else {"--as", "--ack", "--file"}
     flag_opts = {"--force"} if argv[0] == "write" else {"--ack-all", "--force"}
     opts, pos, i = [], [], 1
     while i < len(argv):
@@ -1213,6 +1308,8 @@ def normalize_argv(argv: list[str]) -> list[str]:
 
 def main() -> None:
     args = build_parser().parse_args(normalize_argv(sys.argv[1:]))
+    if args.fn in (cmd_new,cmd_write,cmd_close,cmd_note,cmd_sync):
+        protect_origin()
     args.fn(args)
 
 

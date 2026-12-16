@@ -1,5 +1,6 @@
 # Agent Working Memory (v2)
 
+Developer preview. Use a private copy with its own remote. Read brief before editing. Pass --expect-version VERSION for summary replacement, close and decision replacement. Add --kind 原话 (quote) or --kind 转述 (paraphrase) and --source SOURCE to decisions. Use --replaces N to supersede an entry, then review the summary. Use brief --full for history and check --kb-root PATH to validate page IDs. See TESTING.md.
 [简体中文](README.md)
 
 A lightweight, plain-Markdown, zero-dependency, Git-synced working memory system designed so any AI agent (Claude Code, Gemini CLI, Codex, OpenMausBot, or local models) can pick up your ongoing work without missing user decisions or repeating solved pitfalls.
@@ -11,7 +12,7 @@ A lightweight, plain-Markdown, zero-dependency, Git-synced working memory system
    - `tasks/<domain>/INDEX.md`: Focused active task list for one domain; specialist agents only read their own domain index.
    - `tasks/archive/INDEX.md`: Standalone archive index; skipped during daily work (0 tokens), consulted only for historical lookup.
 2. **Layer 2 — Handover Brief**:
-   - `python3 tools/tm.py brief <id>`: Pins unread cross-role `inbox` notes on top, followed by Summary, all User Decisions, all Notes/Cautions, and the latest 10 Log entries.
+   - `python3 tools/tm.py brief <id>`: Pins unread cross-role `inbox` notes on top, followed by Summary, current decisions, cautions, and a log line count.
    - `python3 tools/tm.py find <terms>`: Searches header, Summary, User Decisions, Notes/Cautions, and Logs, printing only matched cards plus a single hit-location line.
 3. **Layer 3 — Full Card & Artifacts**:
    - `tasks/<domain>/<id>.md` for complete history, plus `artifacts/` for large deliverables, screenshots, and raw logs.
@@ -67,7 +68,7 @@ A lightweight, plain-Markdown, zero-dependency, Git-synced working memory system
    - **Ownership Scope Note**: Owner checks only guard against accidental edits, not impersonation.
    - **Codex `workspace-write` Sandbox Note**: Codex's `workspace-write` sandbox mounts `.git` read-only (and disables network access by default), so `tm.py` cannot auto-commit inside it—files are still saved to disk, uncommitted paths are listed and recorded in `.tm-pending.json`, and the next write or `tm.py sync` with `.git` writable will automatically commit them. Recommended: keep `workspace-write` and run `python3 tools/tm.py sync` from a terminal outside the sandbox to commit and push. Fine-grained `.git`-only write allowance without disabling the sandbox (varies by Codex version): **TBD / unverified**.
 
-## Optional External Plugins (Zero Core Coupling)
+## Planned and optional External Plugins (Zero Core Coupling)
 
 - **Knowledge Base**: Separate repo (e.g. Obsidian); link via `kb:` and mark `settle: pending`.
 - **Dashboard**: Read-only parser over `INDEX.md` and `tasks/*/*.md`.
