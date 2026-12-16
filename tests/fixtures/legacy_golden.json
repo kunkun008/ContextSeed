@@ -1,0 +1,97 @@
+{
+ "commands": {
+  "log-old": [
+   0,
+   ""
+  ],
+  "log-v2": [
+   0,
+   ""
+  ],
+  "log-typed": [
+   0,
+   ""
+  ],
+  "log-typed-noevidence": [
+   1,
+   ""
+  ],
+  "set-old": [
+   0,
+   ""
+  ],
+  "set-v2": [
+   0,
+   ""
+  ],
+  "fill-typed": [
+   0,
+   ""
+  ],
+  "decide-old": [
+   0,
+   ""
+  ],
+  "decide-typed": [
+   0,
+   ""
+  ],
+  "field-old": [
+   0,
+   ""
+  ],
+  "field-typed-noversion": [
+   1,
+   ""
+  ],
+  "board-typed": [
+   0,
+   "{\n  \"schema\": 1,\n  \"tasks\": [\n    {\n      \"task_id\": \"misc-20261103-typed\",\n      \"title\": \"类型化标准卡\",\n      \"owner\": \"甲\",\n      \"domain\": \"misc\",\n      \"status\": \"进行中\",\n      \"next\": \"跑回归\",\n      \"blocked_by\": \"无\",\n      \"path\": \"memory/misc/active/misc-20261103-typed.md\",\n      \"version\": \"<SHA>\"\n    }\n  ]\n}\n"
+  ],
+  "field-typed": [
+   0,
+   ""
+  ],
+  "field-notowner": [
+   1,
+   ""
+  ],
+  "list": [
+   0,
+   "misc-20261101-oldfmt\t进行中\t甲\t<TIME>\tmemory/misc/active/misc-20261101-oldfmt.md\t改配置后回归\nmisc-20261102-v2legacy\t进行中\t甲\t<TIME>\tmemory/misc/active/misc-20261102-v2legacy.md\t（待填）\nmisc-20261103-typed\t等用户\t甲\t<TIME>\tmemory/misc/active/misc-20261103-typed.md\t跑回归\n"
+  ],
+  "list-domain": [
+   0,
+   "misc-20261101-oldfmt\t进行中\t甲\t<TIME>\tmemory/misc/active/misc-20261101-oldfmt.md\t改配置后回归\nmisc-20261102-v2legacy\t进行中\t甲\t<TIME>\tmemory/misc/active/misc-20261102-v2legacy.md\t（待填）\nmisc-20261103-typed\t等用户\t甲\t<TIME>\tmemory/misc/active/misc-20261103-typed.md\t跑回归\n"
+  ],
+  "mine": [
+   0,
+   "misc-20261101-oldfmt\t进行中\t甲\t<TIME>\tmemory/misc/active/misc-20261101-oldfmt.md\t改配置后回归\nmisc-20261102-v2legacy\t进行中\t甲\t<TIME>\tmemory/misc/active/misc-20261102-v2legacy.md\t（待填）\nmisc-20261103-typed\t等用户\t甲\t<TIME>\tmemory/misc/active/misc-20261103-typed.md\t跑回归\n"
+  ],
+  "where": [
+   0,
+   "misc-20261101-oldfmt\tmisc\t旧格式卡\t进行中\t甲\tmemory/misc/active/misc-20261101-oldfmt.md\n"
+  ],
+  "board-all": [
+   0,
+   "{\n  \"schema\": 1,\n  \"tasks\": [\n    {\n      \"task_id\": \"misc-20261101-oldfmt\",\n      \"title\": \"旧格式卡\",\n      \"owner\": \"甲\",\n      \"domain\": \"misc\",\n      \"status\": \"进行中\",\n      \"next\": \"改配置后回归\",\n      \"blocked_by\": \"等日志\",\n      \"path\": \"memory/misc/active/misc-20261101-oldfmt.md\",\n      \"version\": \"<SHA>\"\n    },\n    {\n      \"task_id\": \"misc-20261102-v2legacy\",\n      \"title\": \"旧调用方卡\",\n      \"owner\": \"甲\",\n      \"domain\": \"misc\",\n      \"status\": \"进行中\",\n      \"next\": \"（待填）\",\n      \"blocked_by\": \"无\",\n      \"path\": \"memory/misc/active/misc-20261102-v2legacy.md\",\n      \"version\": \"<SHA>\"\n    },\n    {\n      \"task_id\": \"misc-20261103-typed\",\n      \"title\": \"类型化标准卡\",\n      \"owner\": \"甲\",\n      \"domain\": \"misc\",\n      \"status\": \"等用户\",\n      \"next\": \"跑回归\",\n      \"blocked_by\": \"无\",\n      \"path\": \"memory/misc/active/misc-20261103-typed.md\",\n      \"version\": \"<SHA>\"\n    }\n  ]\n}\n"
+  ],
+  "check-misc-20261101-oldfmt": [
+   0,
+   "格式 v1 警告：旧格式卡（无 task-format-v2 标记），只校验了头部\n仅检查 misc-20261101-oldfmt：错误0，警告1\n"
+  ],
+  "check-misc-20261102-v2legacy": [
+   0,
+   "完成归档检查：「目标」为空或仍是占位\n完成归档检查：「现状」为空或仍是占位\n完成归档检查：「下一步」为空或仍是占位\n仅检查 misc-20261102-v2legacy：错误0，警告3\n"
+  ],
+  "check-misc-20261103-typed": [
+   0,
+   "仅检查 misc-20261103-typed：错误0，警告0\n"
+  ]
+ },
+ "files": {
+  "misc-20261101-oldfmt": "---\nid: misc-20261101-oldfmt\ntitle: 旧格式卡\ndomain: misc\nowner: 甲\nstatus: 进行中\nhost: example-host\ncreated: <TIME>\nupdated: <TIME>\nupdated_by: 甲\nnext: 改配置后回归\nblocked_by: 等日志\nkb: 无\nworkdir: 无\nstate_version: <SV>\n---\n# 旧格式卡\n\n## 目标与完成标准\n- 修好示例脚本\n\n## 当前状态\n- 已复现\n\n## 下一步\n- 改配置\n\n## 用户决定\n- <TIME>｜新增｜按方案A做（甲 记录）\n\n## 接手必读\n1. 本文件\n\n## 进展记录\n- <TIME> 甲：建卡\n- <TIME> 甲：看了日志\n\n",
+  "misc-20261102-v2legacy": "---\nid: misc-20261102-v2legacy\ntitle: 旧调用方卡\ndomain: misc\nowner: 甲\nstatus: 进行中\nhost: example-host\ncreated: <TIME>\nupdated: <TIME>\nupdated_by: 甲\nnext: （待填）\nblocked_by: 无\nkb: 无\nworkdir: 无\nstate_version: <SV>\n---\n# 旧调用方卡\n<!-- task-format-v2 -->\n<!-- record_type 默认为 standard（由 tm.py new 写入头部）；小事可用 --type light，变复杂后用 tm.py upgrade 原地升级 -->\n\n## 当前状态\n- 目标：（待填）\n- 现状：（待填；已确认事实附日期/依据）\n- 待验证假设：未定\n- 阻碍：无\n- 下一步：（待填）\n- 关键限制：未定\n- 用户决定：只引用下层「用户决定」，不改写决定\n- 产物引用：无\n\n## 过程记录\n### 已排除\n<!-- 失败条件、参数组合成败差异和最终有效做法；不贴长输出 -->\n- 无\n\n### 用户决定\n<!-- 只用 decide 追加用户原话和出处；旧决定保留，AI建议不是用户决定 -->\n- （待填）\n\n### 接手必读\n1. 本文件「当前状态」\n2. 示例目录\n\n### 进展记录\n<!-- 关键操作、失败命令及必要参数、退出码或结果摘要；大输出只留路径 -->\n- <TIME> 甲：第一条进展\n\n",
+  "misc-20261103-typed": "---\nid: misc-20261103-typed\ntitle: 类型化标准卡\ndomain: misc\nowner: 甲\nstatus: 等用户\nhost: example-host\ncreated: <TIME>\nupdated: <TIME>\nupdated_by: 甲\nnext: 跑回归\nblocked_by: 无\nkb: 无\nworkdir: 无\nrecord_type: standard\nstate_version: <SV>\n---\n# 类型化标准卡\n<!-- task-format-v2 -->\n<!-- record_type 默认为 standard（由 tm.py new 写入头部）；小事可用 --type light，变复杂后用 tm.py upgrade 原地升级 -->\n\n## 当前状态\n- 目标：修好示例脚本\n- 现状：已复现\n- 待验证假设：未定\n- 阻碍：无\n- 下一步：跑回归\n- 关键限制：不改正式库\n- 用户决定：只引用下层「用户决定」，不改写决定\n- 产物引用：无\n\n## 过程记录\n### 已排除\n<!-- 失败条件、参数组合成败差异和最终有效做法；不贴长输出 -->\n- 无\n\n### 用户决定\n<!-- 只用 decide 追加用户原话和出处；旧决定保留，AI建议不是用户决定 -->\n- <TIME>｜新增｜只改示例（甲 记录）\n\n### 接手必读\n1. 无外部必读，顶部已足够\n\n### 进展记录\n<!-- 关键操作、失败命令及必要参数、退出码或结果摘要；大输出只留路径 -->\n\n#### <DATE>\n- 日志 JSON {\"date\": \"<DATE>\", \"task_id\": \"misc-20261103-typed\", \"topic\": \"类型化标准卡\", \"evidence\": \"本地复现\", \"verification\": \"已验证\", \"text\": \"复现成功\", \"author\": \"甲\"}\n\n"
+ }
+}

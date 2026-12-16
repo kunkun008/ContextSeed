@@ -1,0 +1,14 @@
+# tm.py 全局锁与原子写临时文件
+.tm.lock
+*.lock
+.tmp-*
+*.tmp
+*.swp
+*~
+__pycache__/
+*.pyc
+.DS_Store
+
+# Obsidian 客户端配置
+.obsidian/
+.tm-local.json
