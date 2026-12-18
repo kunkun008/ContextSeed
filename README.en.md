@@ -50,3 +50,5 @@ The scripts make no model API calls. An assistant interprets meaning and verifie
 ## Reproduce the checks
 
 From a clean source archive with Git available for local sync tests, run `python3 -m unittest discover -s tests -v` and `python3 tests/field.py`. The latter builds 206 fictional cards and checks expected outcomes, including deliberate failures. Human review and a real restore rehearsal are separate. Operational instructions and fixtures use Chinese. The command-line flags are identical across languages.
+
+Run `python3 tests/acceptance.py --out ../rc6-review` to repeat the full automated suite, including migration and recovery, in disposable directories. It writes logs and the 22-question evidence map to a new folder. The nine interview prompts are in `tests/scenarios/rounds.json`. Independent assessment is recorded separately.

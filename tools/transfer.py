@@ -88,10 +88,23 @@ def verify(snap,source):
     return plan
 
 
+def original_time(row):
+    # The import date and the date of the old material are different facts.
+    when = row.get("recorded")
+    if when is not None:
+        when = tm.one_line(when, "历史日期")
+        if tm.parse_date(when) is None:
+            reject("历史日期必须以有效的 YYYY-MM-DD 开头。")
+    group = re.search(r"(?:^|/)archive/(\d{4})(?:-\d{2})?/", row["path"])
+    year = group[1] if group else (when[:4] if when else "undated")
+    return when, year
+
+
 def convert(plan,source,out):
     # The immutable input list supplies all filesystem paths. The review supplies decisions.
     ids={}
     targets={}
+    by_target={}
     for row in plan:
         action=row["action"]
         tid=row.get("target") or row["id"]
@@ -105,6 +118,7 @@ def convert(plan,source,out):
             continue
         tm.domain_of(tid)
         targets[key]=tid
+        by_target.setdefault(tid,[]).append(row)
         if action in ("merge","note"):
             continue
         if action not in ("uncertain","waiting","active","parked","handoff","done","cancelled") or tid in ids:
@@ -124,6 +138,14 @@ def convert(plan,source,out):
         nxt="none" if status=="parked" or archived else tm.one_line(row.get("next"),"下一步")
         head=dict(id=tid,domain=tm.domain_of(tid),title=title,owner=owner,status=status,
                   next=nxt,kb=row.get("kb","none"),settle="none",updated=tm.now_str()+" 迁移复核",form="standard")
+        recorded, year = original_time(row)
+        if recorded:
+            head["recorded"] = recorded
+            if archived:
+                head["updated"] = recorded
+        elif archived:
+            head["updated"] = "日期未核实"
+        head["imported"] = tm.now_str()
         if status=="handoff":
             if row.get("resume") not in ("waiting","parked","active"):
                 reject("待接手项缺交出前状态。")
@@ -131,16 +153,20 @@ def convert(plan,source,out):
         summary="待核实，未授权执行。"+row["evidence"] if action=="uncertain" else row["summary"]
         sections={"摘要":tm.normalize_step(tm.sanitize_section_body(summary),nxt),
                   "用户决定":"","注意事项":"","日志":"- 迁移依据："+tm.one_line(row["evidence"],"依据")}
+        if "result" in row:
+            if not archived:
+                reject("只有已结束的任务能有结案结果。")
+            sections["结案结果"] = tm.sanitize_section_body(tm.one_line(row["result"],"结案结果"))
         for field,name in (("decisions","用户决定"),("limits","注意事项")):
+            if not isinstance(row.get(field,[]),list):
+                reject("决定和限制按条目填写数组。")
             for i,line in enumerate(row.get(field,[]),1):
                 if "⟦" in line:
                     reject("只写仍有效且经核对的决定或限制。")
                 sections[name]+=f"- [{i}] "+tm.one_line(line,name)+"\n"
         originals=[]
-        for item in plan:
+        for item in by_target[tid]:
             key=item["path"]
-            if targets.get(key)!=tid:
-                continue
             content=(source/key).read_text(encoding="utf-8-sig")
             if item["action"]=="note":
                 if archived:
@@ -151,7 +177,7 @@ def convert(plan,source,out):
         body=tm.dump_card(head,"# "+title,sections)
         tm.parse_card(body)
         tm.refuse_secrets(body,"迁移草稿")
-        bucket="archive/"+tm.now_str()[:4] if archived else "active"
+        bucket="archive/"+year if archived else "active"
         tm.atomic_write(out/"tasks"/head["domain"]/bucket/(tid+".md"),body)
     # Keep exact provenance, including loose items and artifacts, outside the action queue.
     dump(out/".migration"/"mapping.json",plan)

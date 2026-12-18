@@ -87,6 +87,7 @@
 在 stage 之前，整理助手逐项填写 `SNAP/review.json`，保留原顺序、路径、编号和哈希。每条填 `action` 和 `evidence`。verify 比对清单与字节，stage 另查行动和证据。目录外遗漏、证据可信度和实际语义需独立复核。
 
 - 卡片可选 active、waiting、parked、handoff、done、cancelled。旧编号不可沿用或无编号时填写合法的 `target`。给出 `owner`、`summary`，可填 `title`、`kb`、`decisions` 与 `limits`（末两项是已核实的单行数组）。活动项填写 `next`。待接手另填 `resume`，可为 active、waiting 或 parked。
+- 历史更新时间请在 `recorded` 填以 YYYY-MM-DD 开始的已核实时间，结案事实可用单行 `result`。归档沿用原目录年份或已知历史日期，无法判断的归入 undated。导入时间单独保存。
 - 缺证据用 uncertain，进入待核实的搁置卡。重复文本用 merge，未读留言用 note，二者均填 `target` 指向同批主卡。附件等仅留原件用 keep。待办有独立结果就单独核对成卡。保留原件备查，不能把无出处的旧决定自动恢复。
 - `.migration/` 保存原件及映射。候选任务的历史部分也可能含原文，分享前复核私密内容。实际切换前在副本跑严格检查、处理留言、验证接手、回退及增量。旧库和备份先保留。工具不替用户切换。
 
