@@ -475,5 +475,46 @@ class Interview(unittest.TestCase):
         self.assertEqual(p.read_text(encoding='utf8'),'这是一份独立入口')
 
 
+    def test_delayed_statement(self):
+        self.setup('--knowledge','cards')
+        def fact(text, date, *extra):
+            self.kb('add','旁白',text,'--date',date,'--source','访谈'+date,'--kind','confirmed',
+                    '--confirmation','本人在访谈中确认',*extra)
+        fact('现在只用对白','2025-04-16','--reason','本人在访谈中说节奏太慢')
+        fact('过去曾用旁白','2023-06-02')
+        fact('试用一小段','2024-08-10')
+        self.assertNotIn('过去曾用旁白',self.kb('read','旁白'))
+        self.assertIn('现在只用对白',self.kb('read','旁白'))
+        before=self.kb('read','旁白','--as-of','2024-08-09')
+        self.assertIn('过去曾用旁白',before)
+        self.assertNotIn('试用一小段',before)
+        self.assertNotIn('节奏太慢',before)
+        h=self.kb('read','旁白','--history')
+        self.assertLess(h.index('过去曾用旁白'),h.index('试用一小段'))
+        self.assertLess(h.index('试用一小段'),h.index('现在只用对白'))
+        self.assertIn('本人在访谈中说节奏太慢',h)
+        self.kb('add','旁白','撤销这项默认','--date','2025-05-10','--source','第五次',
+                '--kind','retired','--confirmation','本人第五次取消')
+        fact('补充过去的过渡观点','2024-09-01')
+        self.assertEqual('',self.kb('read','旁白'))
+        self.assertIn('现在只用对白',self.kb('read','旁白','--as-of','2025-05-09'))
+        self.assertNotIn('补充过去的过渡观点',self.kb('read','旁白','--as-of','2025-05-09'))
+
+    def test_observation_is_not_a_cause(self):
+        self.setup('--knowledge','cards')
+        self.kb('add','镜头','可能是有进步','--source','习作1','--kind','observation',
+                '--reason','我猜是每天练习',fail=True)
+        self.kb('add','镜头','新习作','--source','习作1','--kind','observation',
+                '--date','2024-02-30',fail=True)
+        self.kb('add','镜头','一篇旧习作','--source','习作2','--kind','observation',
+                '--date','2023-07-01')
+        self.assertNotIn('旧习作',self.kb('read','镜头','--history'))
+        self.assertNotIn('旧习作',self.kb('read','镜头','--history','--observations','--as-of','2023-06-30'))
+        selected=self.kb('read','镜头','--history','--observations','--as-of','2023-07-01')
+        self.assertIn('旧习作',selected)
+        self.assertNotIn('我猜',selected)
+        self.kb('read','--as-of','2023-06-31',fail=True)
+
+
 if __name__ == '__main__':
     unittest.main()

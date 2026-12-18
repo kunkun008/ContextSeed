@@ -13,6 +13,18 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIOS = ROOT / "tests/scenarios"
+SUPPORT = {
+    "01":"bad_feed resolve", "02":"other_install", "03":"resolve observation_is_not_a_cause",
+    "04":"observation_is_not_a_cause", "05":"observation_is_not_a_cause", "06":"confirm",
+    "07":"delayed_statement other_install", "08":"public_and_specific_review", "09":"one_line",
+    "10":"hold_handoff provenance_and_hold", "11":"public_and_specific_review",
+    "12":"one_line provenance_and_hold", "13":"bad_feed typed_option", "14":"one_line",
+    "15":"provenance_and_hold", "16":"badge_is_not_authority hold_handoff",
+    "17":"local_entry_preserved readonly_settings_and_snapshot one_line",
+    "18":"stop_without_replacement typed_option", "19":"delta_reaudit archived_header_mismatch",
+    "20":"duplicate_and_inbox", "21":"ready_for_plugin delta_reaudit hold_handoff",
+    "22":"other_install trajectory observation_is_not_a_cause",
+}
 
 
 def require(condition, error):
@@ -47,7 +59,9 @@ def run(out):
         rows = list(csv.DictReader(f, delimiter="\t"))
     require([int(row["题号"]) for row in rows] == list(range(1,23)), "22 问矩阵缺失")
     for row in rows:
-        require("test_" + row["程序测试"] in passed, "缺少项目测试 " + row["题号"])
+        methods = [row["程序测试"], *SUPPORT[row["题号"]].split()]
+        row["methods"] = ["test_" + name for name in methods]
+        require(set(row["methods"]).issubset(passed), "缺少项目测试 " + row["题号"])
     with tempfile.TemporaryDirectory() as t:
         log = capture(out, "rehearsal.log", "tests/rehearsal.py", "--out", str(Path(t)/"exercise"))
         field = Path(t)/"exercise/field"
@@ -63,7 +77,7 @@ def run(out):
     for r in rows:
         lines.extend([f"### {r['题号']}　{r['主题']}", "",
                       f"- 输入　{r['合成刺激']}", f"- 要求　{r['验收依据']}",
-                      f"- 警惕　{r['失败反例']}", f"- 已运行　`test_{r['程序测试']}`",
+                      f"- 警惕　{r['失败反例']}", "- 已运行　" + "、".join(f"`{m}`" for m in r["methods"]),
                       f"- 人工复核　{r['人工复核']}", ""])
     lines.append("## 运行文件的 SHA-256\n")
     for f in sorted([ROOT/"VERSION", *ROOT.glob("tools/*.py"), *ROOT.glob("tests/*.py"),

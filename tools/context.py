@@ -24,6 +24,16 @@ def label(value):
     return value
 
 
+def historic_date(value):
+    try:
+        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",value):
+            raise ValueError
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("日期格式为有效的 YYYY-MM-DD")
+    return value
+
+
 def pending_sources(feed):
     seen = set()
     if tm.conflicts(tm.card_locations()):
@@ -69,6 +79,8 @@ def show(row):
         print(row["status"],row["summary"],row["decisions"],row["next"],row.get("latest",""),row.get("history",""),sep="\n")
     else:
         print(row["text"])
+    if row.get("reason") and row["kind"] in ("confirmed","retired"):
+        print("本人说明的缘由 · "+row["reason"])
     if row.get("confirmation"):
         print("确认依据 · "+row["confirmation"])
     print()
@@ -101,8 +113,16 @@ def process(a, path):
     elif a.cmd=="add":
         if a.kind in ("confirmed","retired") and not (a.confirmation or "").strip():
             tm.die("需要本人明确表态的依据。推测请作为 draft 或 observation。",2)
-        add(dict(topic=tm.one_line(a.topic,"主题"),text=tm.one_line(a.text,"内容"),scope=label(a.scope),
-                 source=tm.one_line(a.source,"出处"),date=now,kind=a.kind,confirmation=a.confirmation))
+        if a.reason is not None and a.kind not in ("confirmed","retired"):
+            tm.die("本人明确说明的原因随定稿或撤销保存，AI 猜测单列观察。",2)
+        if a.date and a.date>now[:10]:
+            tm.die("历史记录不能用未来日期。未来计划请记入任务卡。",2)
+        item = dict(topic=tm.one_line(a.topic,"主题"),text=tm.one_line(a.text,"内容"),
+                    scope=label(a.scope),source=tm.one_line(a.source,"出处"),
+                    date=a.date or now,kind=a.kind,confirmation=a.confirmation)
+        if a.reason is not None:
+            item["reason"]=tm.one_line(a.reason,"本人说明")
+        add(item)
         save()
         print("已新增 #"+str(len(rows)))
     elif a.cmd=="resolve":
@@ -122,7 +142,12 @@ def process(a, path):
                 show(row)
     else:
         allowed={"public",*a.scope}
-        matches=[x for x in rows if x["scope"] in allowed and (not a.topic or a.topic.casefold() in x["topic"].casefold())]
+        # Preserve insertion order in storage. Backfilled evidence belongs on its original day.
+        matches=sorted(
+            (x for x in rows if x["kind"] in ("confirmed","retired","observation")
+             and x["scope"] in allowed and (not a.as_of or x["date"][:10] <= a.as_of)
+             and (not a.topic or a.topic.casefold() in x["topic"].casefold())),
+            key=lambda x:(x["date"], x["n"]))
         if a.history or a.cmd=="review":
             for row in matches:
                 if row["kind"] in ("confirmed","retired") or (a.observations and row["kind"]=="observation"):
@@ -132,7 +157,7 @@ def process(a, path):
             for row in latest.values():
                 if row["kind"]=="confirmed":
                     show(row)
-        if a.cmd=="review":
+        if a.cmd=="review" and not a.as_of:
             print("## 未授权执行的搁置事项")
             for _,head,_,_ in tm.all_active_cards():
                 if (tm.status_of(head)=="parked" and (not a.scope or head["domain"] in allowed)
@@ -153,6 +178,8 @@ def main():
     c.add_argument("--source",required=True)
     c.add_argument("--scope",default="public")
     c.add_argument("--confirmation")
+    c.add_argument("--date",type=historic_date,help="有证据的原始日期 YYYY-MM-DD；记录时间另存")
+    c.add_argument("--reason",help="仅本人明确说明的变化缘由，随确认或撤销保存")
     c.add_argument("--as",dest="who")
     sub.add_parser("queue").add_argument("--scope")
     c=sub.add_parser("resolve")
@@ -164,6 +191,7 @@ def main():
         c.add_argument("topic",nargs="?")
         c.add_argument("--scope",action="append",default=[])
         c.add_argument("--history",action="store_true")
+        c.add_argument("--as-of",type=historic_date,help="按资料日期回看截至当日的观点，不包含今天的待办")
         c.add_argument("--observations",action="store_true")
     a=cli.parse_args()
     cfg=tm.settings()
