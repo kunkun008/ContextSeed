@@ -723,7 +723,7 @@ def require_owner(head: dict[str, str], who: str, tid: str, action: str, force: 
     owner = (head.get("owner") or "").strip()
     if force or not owner or who == owner or (owner == "@shared" and settings().get("mode") == "shared"):
         return
-    die(f"归属校验拦截：{tid} 的负责人是「{owner}」，「{who}」无权直接执行 {action}。请改用 `tm.py note {tid} --as {who}` 留言（明确授权时按帮助操作）。", 2)
+    die(f"归属校验拦截：{tid} 的负责人是「{owner}」，「{who}」无权直接执行 {action}。请改用 `tm.py note {tid} --as {who}` 留言。明确授权代更时用 write {tid} summary --authorized 授权出处 --expect-version 版本，原话可用 decisions --kind 原话 --source 出处配合版本。", 2)
 
 
 # ---------- Commands ----------
@@ -755,7 +755,12 @@ def cmd_new(a: argparse.Namespace) -> None:
     owner = "@shared" if not a.owner and settings().get("mode") == "shared" else actor
     p, nxt = active_card_path(tid), (a.next or "待定").strip()
     category = "idea" if getattr(a,"idea",None) is not None else "todo" if getattr(a,"todo",None) is not None else ""
+    initial = normalize_status(a.status) if getattr(a,"status",None) else "active"
+    if initial not in ("waiting","active","parked"):
+        die("新卡状态只支持 active、waiting、parked。",2)
     if category:
+        if getattr(a,"status",None) and initial!="parked":
+            die("一句灵感或以后待办只能以搁置状态创建。",2)
         if a.summary or (a.next and a.next != "待定"):
             die("灵感和以后待办只需原话。当前待办使用 --light --next。",2)
         a.light, nxt = True, "none"
@@ -772,7 +777,7 @@ def cmd_new(a: argparse.Namespace) -> None:
         summary = "> " + summary
     summary=normalize_step(summary,nxt)
     head = {
-        "id": tid, "title": a.title.strip(), "domain": dom, "owner": owner, "status": "active",
+        "id": tid, "title": a.title.strip(), "domain": dom, "owner": owner, "status": initial,
         "next": nxt, "updated": f"{now_str()} {actor}", "kb": (a.kb or "none").strip(), "settle": "none", "tags": (a.tags or "").strip(),
     }
     head.update(form="light" if a.light else "standard", created=now_str(), creator=actor)
@@ -794,6 +799,9 @@ def cmd_new(a: argparse.Namespace) -> None:
         atomic_write(p, text)
         git_commit_paths(f"new {tid} by {owner}", [p, *rebuild_indexes()], auto_push=not getattr(a, "_no_push", False))
     print(f"已开{'轻卡' if a.light else '标准卡'}：{tid}（{rel_str(p)}）")
+    print(f"负责人：{owner}｜状态：{STATUS_LABELS[head['status']]}")
+    if settings().get("mode")=="shared" and owner!="@shared":
+        print("已指定固定负责人。多对话共用卡通常省略 --owner。")
 
 
 STEP = re.compile(r"^[ \t]*(?:[-*][ \t]*)?(?:next|下一步)[：:][ \t]*(.*)$",re.I|re.M)
@@ -904,6 +912,8 @@ def show_brief(a):
         print(f"【{label}】\n" + (sections.get("摘要") or "（空）"))
         if review and a.full:
             print("原下一步（待复核）：" + head.get("next", "-"))
+        elif a.full and status_of(head)=="parked" and head.get("next") not in (None,"","none"):
+            print("搁置时的记录（非行动指令）：" + head["next"])
     if sections.get("用户决定"):
         print("\n【当前决定】\n" + "\n".join(active_decisions(sections["用户决定"]).values()))
         if a.full: print("\n【决定历史】\n"+sections["用户决定"])
@@ -920,6 +930,10 @@ def show_brief(a):
             if key not in ALL_SECTIONS and key != "结案结果":
                 print(f"【{key} · 历史资料】\n{val}")
     logs = [l for l in sections.get("日志", "").splitlines() if l.strip()]
+    if status_of(head)=="parked" and not a.full and not a.log:
+        last = next((line for line in reversed(logs) if "【再次提及】" in line),None)
+        if last:
+            print("最近补充（未授权执行）：" + last[:180])
     hints = [line for line in logs if re.search(r"已排除|无效|回退|未通过|失败|不适用",line)]
     if hints and not a.full:
         print("【历史失败线索，适用性待核实】")
@@ -1083,7 +1097,12 @@ def cmd_write(a: argparse.Namespace) -> None:
             content = "【再次提及】" + content
         if "⟦替代:" in content or re.search(r"(?m)^- \[\d+\] ",content):
             die("保留标记不能手写。",2)
-        if (a.replaces or a.source or a.kind) and sec!="用户决定": die("仅用户决定可标来源或替代。",2)
+        if (a.replaces is not None or a.kind) and sec!="用户决定":
+            die("仅用户决定可标原话或替代。",2)
+        if a.source is not None and sec!="用户决定":
+            if sec not in ("日志","注意事项") or a.evidence is not None:
+                die("普通来源配合日志或注意事项。核实证据请单用 --evidence。",2)
+            content="【来源 · "+one_line(a.source,"来源")+"】"+content
         if a.replaces is not None and not a.replaces.isdecimal():
             die("请提供要替代的决定编号。",2)
         if a.summary is not None and sec != "用户决定":
@@ -1109,9 +1128,11 @@ def cmd_write(a: argparse.Namespace) -> None:
             if a.replaces or a.summary is not None or a.next is not None or a.retire or a.status:
                 guard_revision(a,p)
                 sections["日志"]=(sections.get("日志","")+"\n- "+now_str()+" 决定变更前摘要："+sections["摘要"].replace("\n"," / ")+" 下一步："+head["next"]).strip()
+                if a.summary and a.next is None and status_of(head)=="parked":
+                    a.next="none"
                 if a.summary is not None or a.next is not None:
                     if not (a.summary and a.summary.strip() and a.next and a.next.strip()):
-                        die("替代时 --summary 与 --next 必须同时提供，或同时省略以暂停。", 2)
+                        die("请同时提供 --summary 与 --next，或同时省略以暂停核对。搁置时可单给 --summary。", 2)
                     head["next"] = a.next.strip()
                     sections["摘要"] = normalize_step(sanitize_section_body(a.summary),head["next"])
                 else:
@@ -1119,7 +1140,7 @@ def cmd_write(a: argparse.Namespace) -> None:
                     sections["摘要"]="- 现状：决定已变更，待核对摘要与注意事项。"
                     head["next"]="核对最新决定与限制后重写摘要"
         if head.get("form")=="light" or ("form" not in head and set(sections)=={"摘要"}):
-            if not a.mention:
+            if not a.mention and not (sec=="日志" and status_of(head)=="parked" and head.get("category")):
                 head["form"]="standard"
                 for k in ALL_SECTIONS:
                     sections.setdefault(k,"")
@@ -1170,6 +1191,10 @@ def cmd_write(a: argparse.Namespace) -> None:
         atomic_write(p, out)
         git_commit_paths(f"write {a.id} {sec} by {who}", [p, *rebuild_indexes()], auto_push=True)
     print(f"已写入 {a.id}「{sec}」（by {who}）")
+    if a.status:
+        print(f"状态：{STATUS_LABELS[status_of(head)]}（{status_of(head)}）")
+    if sec=="用户决定" and needs_review(head,sections):
+        print("旧动作已暂停，核对后用 write 更新摘要及下一步。")
 
 
 def cmd_note(a: argparse.Namespace) -> None:
@@ -1527,6 +1552,7 @@ def cmd_check(a: argparse.Namespace) -> None:
             if key and key!="none":
                 if key not in pages: errors.append(f"{rel_str(path)}: 未找到知识 ID {key}")
                 else: print(f"{h['id']} → {pages[key]}")
+    print("巡检仅核对现有文件，是否漏记请对照本轮原话。知识整理用 tools/context.py collect。")
     print(f"只读巡检完成：{len(errors)} 错误，{len(warnings)} 警告")
     for e in errors:
         print(f"  [错] {e}")
@@ -1546,7 +1572,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--domain")
     s.add_argument("--slug")
     s.add_argument("--title",help="灵感或以后待办省略时由原句生成")
-    s.add_argument("--owner")
+    s.add_argument("--owner",help="共享对话通常省略，仅指定固定负责人时填写")
+    s.add_argument("--status",help="初始状态 active、waiting（等回复）、parked（暂停或搁置）")
     s.add_argument("--next", default="待定")
     s.add_argument("--kb", default="none")
     s.add_argument("--tags", default="")
@@ -1566,7 +1593,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--log",type=int,default=0)
     s.set_defaults(fn=cmd_brief)
 
-    s = sp.add_parser("find", help="找卡（搜头部/摘要/用户决定/注意事项/日志；支持 --domain / --owner / --tag / --all）", epilog="示例：python3 tools/tm.py find --domain net openclaw")
+    s = sp.add_parser("find", aliases=["list"], help="列出待跟进事项或找卡（搜头部/摘要/用户决定/注意事项/日志；支持 --domain / --owner / --tag / --all）", epilog="示例：python3 tools/tm.py find --domain net openclaw")
     s.add_argument("terms", nargs="*")
     s.add_argument("--domain")
     s.add_argument("--owner")
@@ -1583,14 +1610,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--file", help="从 UTF-8 文件读取正文（Windows 多行推荐）")
     s.add_argument("--as", dest="who")
     s.add_argument("--next")
-    s.add_argument("--status")
+    s.add_argument("--status",help="暂停即 parked（搁置），等回复用 waiting。恢复 active 须有授权和下一步")
     s.add_argument("--kb")
     s.add_argument("--tags")
     s.add_argument("--force", action="store_true",help=argparse.SUPPRESS)
     s.add_argument("--expect-version")
-    s.add_argument("--replaces")
-    s.add_argument("--summary", help="替代决定时与 --next 一起提交已核对摘要")
-    s.add_argument("--source")
+    s.add_argument("--replaces",help="被替代的有效决定编号，须带版本")
+    s.add_argument("--summary", help="原话决定与 --next 一起提交已核对摘要，搁置可免 --next")
+    s.add_argument("--source",help="决定必填，注意事项和日志可选。跨岗核实用 --evidence")
     s.add_argument("--kind", choices=["原话","转述"])
     s.add_argument("--when",help="补充搁置重看条件，需版本")
     s.add_argument("--mention", action="store_true",help="配合 log 记录重复提及，不恢复执行")
@@ -1613,7 +1640,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("id")
     s.add_argument("--as", dest="who")
     s.add_argument("--owner")
-    s.add_argument("--status")
+    s.add_argument("--status",help="暂停即 parked（搁置），等回复用 waiting。恢复 active 须有授权和下一步")
     s.add_argument("--next")
     s.add_argument("--done", action="store_true")
     s.add_argument("--cancel", action="store_true")

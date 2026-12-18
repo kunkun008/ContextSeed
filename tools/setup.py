@@ -191,7 +191,7 @@ def main() -> None:
 
     cfg = tm.settings()
     if args.show:
-        print(json.dumps({k:cfg.get(k) for k in ("language","default_actor","mode","knowledge","kb_root")} | {"exclusions":len(cfg.get("exclude",[]))},ensure_ascii=False))
+        print(json.dumps({k:cfg.get(k) for k in ("language","default_actor","mode","knowledge","kb_root")} | {"configured":bool(cfg),"exclusions":len(cfg.get("exclude",[]))},ensure_ascii=False))
         return
     lang = tm.one_line(args.lang or cfg.get("language","简体中文"),"语言")
     actor = tm.one_line(args.actor or cfg.get("default_actor","助手"),"署名")
@@ -236,6 +236,11 @@ def main() -> None:
             tm.git_commit_paths(f"setup: configure language ({lang}), indexes, and mirrors", to_commit)
 
     print(f"✓ 已初始化（language={lang}, default_actor={actor}），同步入口镜像并重建索引。")
+    if agents_changed:
+        print("已同步 AGENTS.md、CLAUDE.md、GEMINI.md 的语言约定。")
+    if cfg["mode"]=="shared":
+        print("共享对话建卡通常省略 --owner，除非使用者指定固定负责人。")
+    print("配置完成后，请核对同一条消息中的跟进、决定与灵感。先 find 查重，需要等待回复可 new --status waiting，留待以后用 new --idea 或 --todo。只读或禁记时不写。")
     if first_title:
         tm.cmd_new(argparse.Namespace(
             id=args.first_id, domain=None if args.first_id else first_domain, slug=None if args.first_id else args.first_slug,

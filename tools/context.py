@@ -79,6 +79,8 @@ def show(row):
         print(row["status"],row["summary"],row["decisions"],row["next"],row.get("latest",""),row.get("history",""),sep="\n")
     else:
         print(row["text"])
+    if row.get("consent"):
+        print("本次导入依据 · "+row["consent"])
     if row.get("reason") and row["kind"] in ("confirmed","retired"):
         print("本人说明的缘由 · "+row["reason"])
     if row.get("confirmation"):
@@ -106,13 +108,16 @@ def process(a, path):
             key=event["kind"],event["source"]
             fingerprint=digest(event)
             if fingerprint!=latest.get(key):
+                # A repeated import with different consent text is still the same excerpt.
+                if event["kind"]=="excerpt" and a.once:
+                    event["consent"]=a.once
                 add(dict(event,fingerprint=fingerprint))
         if len(rows)>before:
             save()
         print("新增候选",len(rows)-before,"；未自动定稿。")
     elif a.cmd=="add":
         if a.kind in ("confirmed","retired") and not (a.confirmation or "").strip():
-            tm.die("需要本人明确表态的依据。推测请作为 draft 或 observation。",2)
+            tm.die("请用 --confirmation 给出本人明确表态的依据。推测请作为 draft 或 observation。",2)
         if a.reason is not None and a.kind not in ("confirmed","retired"):
             tm.die("本人明确说明的原因随定稿或撤销保存，AI 猜测单列观察。",2)
         if a.date and a.date>now[:10]:
@@ -148,6 +153,9 @@ def process(a, path):
              and x["scope"] in allowed and (not a.as_of or x["date"][:10] <= a.as_of)
              and (not a.topic or a.topic.casefold() in x["topic"].casefold())),
             key=lambda x:(x["date"], x["n"]))
+        if a.cmd=="read" and a.topic and not a.scope and not any(
+                x["kind"]!="observation" or a.observations for x in matches):
+            print("公共范围未找到可显示的记录。已获授权的项目或岗位请指定 --scope 标识。")
         if a.history or a.cmd=="review":
             for row in matches:
                 if row["kind"] in ("confirmed","retired") or (a.observations and row["kind"]=="observation"):
@@ -169,7 +177,8 @@ def main():
     cli=argparse.ArgumentParser(description=__doc__)
     sub=cli.add_subparsers(dest="cmd",required=True)
     c=sub.add_parser("collect",help="扫描全部卡片变化，可另给授权摘录")
-    c.add_argument("--feed",help="已脱敏授权 JSONL")
+    c.add_argument("--feed",help="已脱敏授权 JSONL。仅本次授权时加 --once 出处，不改设置")
+    c.add_argument("--once",help="本次指定文件的授权出处，需与 --feed 同用")
     c.add_argument("--as",dest="who")
     c=sub.add_parser("add",help="追加观点或观察")
     c.add_argument("topic")
@@ -177,7 +186,7 @@ def main():
     c.add_argument("--kind",choices=("confirmed","draft","observation","retired"),required=True)
     c.add_argument("--source",required=True)
     c.add_argument("--scope",default="public")
-    c.add_argument("--confirmation")
+    c.add_argument("--confirmation",help="定稿 confirmed 或停止沿用 retired 必填本人确认的依据")
     c.add_argument("--date",type=historic_date,help="有证据的原始日期 YYYY-MM-DD；记录时间另存")
     c.add_argument("--reason",help="仅本人明确说明的变化缘由，随确认或撤销保存")
     c.add_argument("--as",dest="who")
@@ -189,7 +198,7 @@ def main():
     for cmd in ("read","review"):
         c=sub.add_parser(cmd)
         c.add_argument("topic",nargs="?")
-        c.add_argument("--scope",action="append",default=[])
+        c.add_argument("--scope",action="append",default=[],help="默认仅公共知识。指定已授权的岗位或项目，可重复")
         c.add_argument("--history",action="store_true")
         c.add_argument("--as-of",type=historic_date,help="按资料日期回看截至当日的观点，不包含今天的待办")
         c.add_argument("--observations",action="store_true")
@@ -197,8 +206,14 @@ def main():
     cfg=tm.settings()
     if cfg.get("knowledge") not in ("cards","extended"):
         tm.die("个人知识默认关闭。经同意后由 setup 选择 cards 或 extended。",2)
-    if getattr(a,"feed",None) and cfg["knowledge"]!="extended":
-        tm.die("当前仅允许从任务卡提取。",2)
+    if a.cmd=="collect":
+        if a.once is not None:
+            if not a.feed:
+                tm.die("--once 仅限本次指定的 --feed 文件。",2)
+            a.once=tm.one_line(a.once,"本次授权出处")
+            tm.refuse_secrets(a.once,"本次授权出处")
+        if a.feed and cfg["knowledge"]!="extended" and not a.once:
+            tm.die("当前仅允许从任务卡提取。仅本次获准导入该文件时加 --once 授权出处。",2)
     if getattr(a,"observations",False) and not (a.history or a.cmd=="review"):
         tm.die("先独立判断，明确回顾时附 --history。",2)
     root=(tm.ROOT/cfg.get("kb_root","knowledge")).resolve()

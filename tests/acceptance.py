@@ -14,14 +14,14 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIOS = ROOT / "tests/scenarios"
 SUPPORT = {
-    "01":"bad_feed resolve", "02":"other_install", "03":"resolve observation_is_not_a_cause",
+    "01":"single_import bad_feed resolve", "02":"other_install", "03":"scope_hint resolve observation_is_not_a_cause",
     "04":"observation_is_not_a_cause", "05":"observation_is_not_a_cause", "06":"confirm",
-    "07":"delayed_statement other_install", "08":"public_and_specific_review", "09":"one_line",
-    "10":"hold_handoff provenance_and_hold", "11":"public_and_specific_review",
-    "12":"one_line provenance_and_hold", "13":"bad_feed typed_option", "14":"one_line",
-    "15":"provenance_and_hold", "16":"badge_is_not_authority hold_handoff",
-    "17":"local_entry_preserved readonly_settings_and_snapshot one_line",
-    "18":"stop_without_replacement typed_option", "19":"delta_reaudit archived_header_mismatch",
+    "07":"delayed_statement other_install", "08":"public_and_specific_review", "09":"external_clue one_line",
+    "10":"hold_handoff provenance_and_hold", "11":"scope_hint public_and_specific_review",
+    "12":"one_line provenance_and_hold", "13":"bad_feed typed_option", "14":"external_clue one_line",
+    "15":"onboarding_followup provenance_and_hold", "16":"parked_direct_update badge_is_not_authority hold_handoff",
+    "17":"onboarding_followup local_entry_preserved readonly_settings_and_snapshot one_line",
+    "18":"old_next_hidden parked_direct_update stop_without_replacement typed_option", "19":"delta_reaudit archived_header_mismatch",
     "20":"duplicate_and_inbox", "21":"ready_for_plugin delta_reaudit hold_handoff",
     "22":"other_install trajectory observation_is_not_a_cause",
 }

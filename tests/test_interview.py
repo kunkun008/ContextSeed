@@ -516,5 +516,86 @@ class Interview(unittest.TestCase):
         self.kb('read','--as-of','2023-06-31',fail=True)
 
 
+    def test_onboarding_followup(self):
+        status=json.loads(self.call('--show',tool='setup'))
+        self.assertFalse(status['configured'])
+        result=self.call('--yes','--mode','shared','--actor','对话甲',tool='setup')
+        self.assertIn('跟进',result)
+        self.assertTrue(json.loads(self.call('--show',tool='setup'))['configured'])
+        self.call('new','--title','封面送审','--id',KEY,'--status','waiting','--next','等美编回复','--source','work/cover.md')
+        for term in ['等用户','@shared','美编','work/cover.md']:
+            self.assertIn(term,self.brief())
+        self.assertEqual(self.call('list'),self.call('find'))
+        self.call('new','--idea','备选片名','--status','active',fail=True)
+        self.assertNotIn('备选片名',self.call('find','--all'))
+        self.call('check','--strict')
+
+    def test_single_import(self):
+        self.setup('--knowledge','cards')
+        feed=DATA/'events.jsonl'
+        before=(self.d/'.tm-local.json').read_bytes()
+        args=('collect','--feed',feed)
+        self.kb('collect','--once','授权书',fail=True)
+        self.kb(*args,'--once',' ',fail=True)
+        self.assertIn('新增候选 2',self.kb(*args,'--once','本轮授权'))
+        self.assertIn('本轮授权',self.kb('queue'))
+        self.assertIn('新增候选 0',self.kb(*args,'--once','本轮授权再次导入'))
+        self.assertEqual(before,(self.d/'.tm-local.json').read_bytes())
+        self.kb(*args,fail=True)
+        self.setup('--knowledge','off')
+        self.kb(*args,'--once','本轮授权',fail=True)
+
+    def test_scope_hint(self):
+        self.setup('--knowledge','cards')
+        self.confirm('用光','暖白色','privatefilm')
+        help_text=self.kb('read','用光','--history')
+        self.assertIn('--scope',help_text)
+        for phrase in ['privatefilm','暖白色']:
+            self.assertNotIn(phrase,help_text)
+        self.assertEqual(help_text,self.kb('read','无此主题','--history'))
+        self.assertIn('--confirmation',self.add('confirmed','须有确认',fail=True))
+        self.assertIn('必填',self.kb('add','-h'))
+        self.assertIn('暖白色',self.kb('read','用光','--scope','privatefilm'))
+
+    def test_parked_direct_update(self):
+        self.new('--next','马上发布')
+        self.call('write',KEY,'notes','--as','甲','--source','访谈4','禁用旧封面')
+        self.assertIn('访谈4',self.brief())
+        self.call('write',KEY,'decisions','--as','甲','--kind','原话','--source','访谈5','周日发')
+        denied=self.call('close',KEY,'--as','乙',V,self.v(),'--status','暂停',fail=True)
+        self.assertIn('--authorized',denied)
+        self.call('write',KEY,'decisions','--as','乙',V,self.v(),'--kind','原话','--source','访谈6',
+                  '--status','暂停','--summary','先搁置，等通知','--replaces','1','--retire','1','撤回发布及封面要求，先搁置')
+        b=self.brief()
+        for term in ['搁置','等通知','负责人：甲']:
+            self.assertIn(term,b)
+        for term in ['马上发布','周日发','禁用旧封面','尚未核对']:
+            self.assertNotIn(term,b)
+        self.assertIn('周日发',self.brief('--full'))
+        self.call('check','--strict')
+
+    def test_external_clue(self):
+        self.new('--idea','收集街声','--when','便携录音')
+        self.call('write',KEY,'log','--as','甲','--source','资料乙','有新设备，待核实')
+        self.call('write',KEY,'log','--as','乙','--source','资料甲','建议开工',fail=True)
+        self.call('write',KEY,'log','--as','甲','--mention','想加小贩叫卖')
+        self.assertIn('资料乙',self.brief('--full'))
+        self.assertIn('提及 2',self.call('find','--parked'))
+        self.assertIn('形式：light',self.brief())
+        self.assertIn('小贩叫卖',self.brief())
+        self.assertIn('未授权执行',self.brief())
+        self.call('write',KEY,'summary','--as','甲',V,self.v(),'--status','active','--next','试录街声','获准开始')
+        self.assertIn('形式：standard',self.brief())
+        self.assertIn('收集街声',self.brief('--full'))
+
+    def test_old_next_hidden(self):
+        self.new('--next','周六送印')
+        self.call('close',KEY,'--as','甲',V,self.v(),'--status','暂停')
+        self.assertNotIn('周六送印',self.brief())
+        self.assertIn('周六送印',self.brief('--full'))
+        self.assertNotIn('周六送印',self.call('find','--all'))
+        self.assertIn('搁置',self.brief())
+
+
 if __name__ == '__main__':
     unittest.main()
