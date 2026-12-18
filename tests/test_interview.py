@@ -740,6 +740,48 @@ class Interview(unittest.TestCase):
         self.assertIn('授权',self.call('find'))
         self.assertEqual(prev,self.brief(key=OTHER))
 
+    def test_lookup_after_backfill(self):
+        self.setup('--knowledge','cards')
+        self.confirm('画幅','方形','museum')
+        q=('read','画幅','--scope','museum','--as-of','2023-12-31')
+        initial=self.kb(*q)
+        self.assertNotIn('方形',initial)
+        prompt=self.kb('add','画幅','宽银幕','--scope','museum','--source','档案B',
+                       '--date','2022-05-06','--kind','confirmed','--confirmation','本人确认')
+        self.assertIn('--as-of',prompt)
+        self.assertIn('重新查询',prompt)
+        self.assertIn('2023-12-31',initial)
+        self.assertIn('未找到',initial)
+        for extra in [(),('--history',)]:
+            result=self.kb(*q,*extra)
+            for term in ('宽银幕','档案B','2022-05-06','2023-12-31','截至查询日有效','补录'):
+                self.assertIn(term,result)
+            self.assertNotIn('方形',result)
+            self.assertNotIn('当前有效',result)
+        self.assertIn('方形',self.kb('read','画幅','--scope','museum'))
+        self.assertNotIn('宽银幕',self.kb('read','画幅','--as-of','2023-12-31'))
+        self.assertEqual('museum · 画幅',self.kb('read','--topics','--scope','museum','--as-of','2023-12-31').strip())
+
+    def test_backdated_retirement(self):
+        self.setup('--knowledge','cards')
+        def record(day,kind,text):
+            return self.kb('add','纸张',text,'--date',day,'--kind',kind,
+                           '--source','设计册','--confirmation','本人确认')
+        record('2020-02-29','confirmed','浅灰')
+        record('2024-01-01','confirmed','亮白')
+        notice=record('2022-05-20','retired','停止沿用')
+        self.assertIn('--as-of',notice)
+        self.assertIn('浅灰',self.kb('read','纸张','--as-of','2022-05-19'))
+        cutoff=self.kb('read','纸张','--as-of','2022-05-20')
+        self.assertIn('截至查询日已撤销',cutoff)
+        self.assertIn('2022-05-20',cutoff)
+        self.assertNotIn('浅灰',cutoff)
+        self.assertNotIn('亮白',cutoff)
+        self.assertNotIn('纸张',self.kb('read','--topics','--as-of','2022-05-20'))
+        self.assertIn('亮白',self.kb('read','纸张'))
+        draft=self.kb('add','纸张','粉色','--kind','draft','--date','2022-05-21','--source','讨论')
+        self.assertNotIn('--as-of',draft)
+
 
 if __name__ == '__main__':
     unittest.main()

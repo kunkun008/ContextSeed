@@ -83,6 +83,9 @@ def show(row, status=""):
         print(row["status"],row["summary"],row["decisions"],row["next"],row.get("latest",""),row.get("history",""),sep="\n")
     else:
         print(row["text"])
+    if (row["kind"] in ("confirmed", "retired") and row.get("created")
+            and row["date"][:10] < row["created"][:10]):
+        print("补录时间 · " + row["created"])
     if row.get("_retries"):
         print("重复记录保留在原件 · "+", ".join("#"+str(n) for n in row["_retries"]))
     if row.get("consent"):
@@ -92,6 +95,13 @@ def show(row, status=""):
     if row.get("confirmation"):
         print("确认依据 · "+row["confirmation"])
     print()
+
+
+def decision_status(row, cutoff):
+    if cutoff:
+        status = "有效" if row["kind"] == "confirmed" else "已撤销"
+        return f"截至查询日{status}（{cutoff}，按已有资料）"
+    return "当前有效" if row["kind"] == "confirmed" else "当前已撤销"
 
 
 def same_decision(left, right):
@@ -168,6 +178,8 @@ def process(a, path):
         add(item)
         save()
         print("已新增 #"+str(len(rows)))
+        if a.kind in ("confirmed", "retired") and a.date and a.date < now[:10]:
+            print(f"已补录 {a.date} 的决定。若先前查过历史，请按原主题、范围和 --as-of 截止日重新查询，再单独核对当前值。")
     elif a.cmd=="resolve":
         if not 1<=a.number<=len(rows):
             tm.die("找不到候选。",2)
@@ -192,6 +204,8 @@ def process(a, path):
             and (not a.topic or a.topic.casefold() in x["topic"].casefold())))
         if a.cmd=="read" and a.topic and not any(
                 x["kind"]!="observation" or a.observations for x in matches):
+            if a.as_of:
+                print(f"截至 {a.as_of}，在所查范围内未找到可显示的资料。")
             if a.scope:
                 print("该范围未匹配到主题。项目名可能与主题名不同，保留 --scope 和日期条件，改用 read --topics 查看有效主题，再查具体主题。")
             else:
@@ -206,10 +220,8 @@ def process(a, path):
                 key=row["scope"],row["topic"]
                 if key in next_revision:
                     labels[row["n"]]=f"已由 #{next_revision[key]} 取代"
-                elif row["kind"]=="confirmed":
-                    labels[row["n"]]="截至查询日有效" if a.as_of else "当前有效"
                 else:
-                    labels[row["n"]]="截至查询日已撤销" if a.as_of else "当前已撤销"
+                    labels[row["n"]] = decision_status(row, a.as_of)
                 next_revision[key]=row["n"]
             for row in matches:
                 if row["kind"] in ("confirmed","retired") or (a.observations and row["kind"]=="observation"):
@@ -217,11 +229,13 @@ def process(a, path):
         else:
             latest={(x["scope"],x["topic"]):x for x in matches if x["kind"] in ("confirmed","retired")}
             for row in latest.values():
-                if row["kind"]=="confirmed":
-                    if a.topics:
+                if a.topics:
+                    if row["kind"]=="confirmed":
                         print(f"{row['scope']} · {row['topic']}")
-                    else:
-                        show(row)
+                elif a.as_of:
+                    show(row, decision_status(row, a.as_of))
+                elif row["kind"]=="confirmed":
+                    show(row)
         if a.cmd=="review" and not a.as_of:
             print("## 未授权执行的搁置事项")
             for _,head,_,_ in tm.all_active_cards():

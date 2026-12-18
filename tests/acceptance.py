@@ -23,7 +23,7 @@ SUPPORT = {
     "17":"onboarding_followup local_entry_preserved readonly_settings_and_snapshot one_line",
     "18":"link_visibility retitle summary_only_revision old_next_hidden parked_direct_update stop_without_replacement typed_option", "19":"delta_reaudit archived_header_mismatch",
     "20":"duplicate_and_inbox", "21":"ready_for_plugin delta_reaudit hold_handoff",
-    "22":"mixed_times project_no_match history_labels other_install trajectory observation_is_not_a_cause",
+    "22":"lookup_after_backfill backdated_retirement mixed_times project_no_match history_labels other_install trajectory observation_is_not_a_cause",
 }
 
 
