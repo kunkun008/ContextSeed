@@ -308,5 +308,172 @@ class Interview(unittest.TestCase):
         f.write_text('破损',encoding='utf8')
         self.transfer('restore',self.snap,self.tmp/'bad',fail=True)
 
+    def test_one_line(self):
+        self.setup('--mode','shared')
+        tid=re.search('misc-\\d{8}-jot-\\w+',self.call('new','--idea','浮桥与野鸥'))[0]
+        self.assertIn('浮桥与野鸥',self.brief(key=tid))
+        v=re.search('version: (\\w+)',self.brief(key=tid))[1]
+        self.call('write',tid,'log','--mention','--as','另一对话',V,v,'--when','新镜头','换个镜头试试')
+        self.assertIn(tid,self.call('find','--opportunity','新镜头上市'))
+        self.assertIn('另一对话',self.brief('--full',key=tid))
+        self.assertIn('搁置',self.brief(key=tid))
+
+    def test_hold_handoff(self):
+        self.new('--idea','等离线字幕')
+        self.call('close',KEY,'--status','handoff','--as','甲',V,self.v())
+        self.call('close',KEY,'--owner','乙','--as','乙',V,self.v(),'--status','active',fail=True)
+        self.call('close',KEY,'--owner','乙','--as','乙',V,self.v())
+        self.assertIn('搁置',self.brief())
+        self.call('close',KEY,'--as','乙',V,self.v(),'--status','active',fail=True)
+        self.call('close',KEY,'--as','乙',V,self.v(),'--status','active','--next','画分镜')
+        self.assertIn('画分镜',self.brief())
+
+    def test_badge_is_not_authority(self):
+        self.new('--next','等签字')
+        v=self.v()
+        self.call('write',KEY,'log','--as','乙','--force','擅改',fail=True)
+        self.call('write',KEY,'decisions','--as','乙','--kind','转述','--source','听说','--status','active',V,v,'批准',fail=True)
+        self.call('write',KEY,'decisions','--as','乙','--kind','原话','--source','原文','--retire','2',V,v,'取消',fail=True)
+        self.call('write',KEY,'log','--as','乙','--when','假条件','--evidence','单据',V,v,'改条件',fail=True)
+        self.call('close',KEY,'--as','乙','--force','--done',V,v,fail=True)
+        self.assertEqual(self.v(),v)
+
+    def test_bad_feed(self):
+        self.setup('--knowledge','extended','--exclude','绯红')
+        self.new('--next','校正色彩')
+        f=self.tmp/'feed'
+        f.write_text((DATA/'events.jsonl').read_text(encoding='utf8').replace('撤回暖色','绯红'),encoding='utf8')
+        self.kb('collect','--feed',f,fail=True)
+        self.assertNotIn('校正色彩',self.kb('queue'))
+        self.assertNotIn('暖色',self.kb('queue'))
+        self.setup('--knowledge','off')
+        self.kb('collect',fail=True)
+
+    def test_resolve(self):
+        self.setup('--knowledge','cards')
+        self.add('draft','个人猜想')
+        self.kb('resolve','1','--reason','来源不明，保留轨迹')
+        self.assertNotIn('个人猜想',self.kb('queue'))
+        self.assertIn('个人猜想',(self.d/'knowledge/.agent-work/history.json').read_text(encoding='utf8'))
+        self.kb('resolve','1','--reason','重复',fail=True)
+
+    def test_other_install(self):
+        path=self.tmp/'portable'
+        self.setup('--knowledge','cards','--kb-root',path)
+        self.confirm('旁白','过去先采用旁白')
+        second=self.tmp/'second'
+        shutil.copytree(self.d/'tools',second/'tools')
+        shutil.copy(self.d/'AGENTS.md',second/'AGENTS.md')
+        self.d=second
+        self.setup('--mode','solo','--knowledge','cards','--kb-root',path)
+        self.assertIn('过去先采用旁白',self.kb('read','旁白'))
+        self.confirm('旁白','本片只留对白')
+        self.kb('add','旁白','变更','--kind','retired','--confirmation','本人：撤销默认','--source','本次')
+        self.assertNotIn('本片只留对白',self.kb('read','旁白'))
+        self.assertIn('本片只留对白',self.kb('read','旁白','--history'))
+
+    def test_duplicate_and_inbox(self):
+        self.seed()
+        self.resolve()
+        for x in self.rows:
+            if x['path'].startswith('todos/'):
+                x.update(action='merge',target=KEY,evidence='同一任务的旧待办')
+            if x['path'].startswith('events/'):
+                x.update(action='note',target=KEY,evidence='未确认限制')
+        self.plan.write_text(json.dumps(self.rows))
+        self.transfer('stage',self.snap,self.out,'--source',self.src)
+        self.d=self.out
+        self.assertIn('暂停发布',self.brief())
+        self.assertIn('核对一次预告',self.brief('--full'))
+        self.call('close',KEY,'--done','--as','甲',V,self.v(),fail=True)
+
+    def test_ready_for_plugin(self):
+        self.seed()
+        self.resolve()
+        self.transfer('stage',self.snap,self.out,'--source',self.src)
+        self.d=self.out
+        self.setup('--knowledge','cards')
+        self.kb('collect')
+        self.assertIn('样片已交',self.kb('queue'))
+        self.assertIn('待核实',self.kb('queue'))
+
+
+    def test_delta_reaudit(self):
+        self.seed()
+        self.resolve()
+        (self.src/'todos/notes.md').write_text('改成待定',encoding='utf8')
+        (self.src/'todos/more.md').write_text('补充',encoding='utf8')
+        (self.src/'artifacts/paper.txt').unlink()
+        delta=self.tmp/'delta'
+        self.transfer('snapshot',self.src,delta,'--previous',self.snap)
+        after=json.loads((delta/'review.json').read_text())
+        self.assertEqual([r['action'] for r in after if r['path'].startswith('todos/')],['',''])
+        self.assertEqual([r['action'] for r in after if r['id']==KEY],['waiting'])
+        self.assertIn('paper.txt',(delta/'changes.json').read_text())
+        self.transfer('stage',delta,self.out,'--source',self.src,fail=True)
+        self.transfer('restore',self.snap,self.out)
+        self.assertTrue((self.out/'artifacts/paper.txt').exists())
+
+    def test_typed_option(self):
+        self.new('--idea','不拍片尾')
+        original=self.v()
+        for bad in ['--mentionn','--retires','--whenn','--source']:
+            self.call('write',KEY,'log','--as','甲','试试新内容',bad,fail=True)
+        self.assertEqual(original,self.v())
+        self.call('write',KEY,'log','--as=甲','--mention','再想想')
+        self.assertIn('提及 2',self.call('find','--parked'))
+
+    def test_provenance_and_hold(self):
+        self.new('--idea','下一步：考虑雨声','--source','本地采访9')
+        self.assertIn(KEY,self.call('find','本地采访9'))
+        self.call('write',KEY,'summary','--as','甲',V,self.v(),'--status','active','--next','none','决定启动',fail=True)
+        self.call('close',KEY,'--as','甲',V,self.v(),'--status','active','--next','none',fail=True)
+        self.assertIn('下一步：考虑雨声',self.brief('--full'))
+        self.call('check','--strict')
+
+    def test_stop_without_replacement(self):
+        self.new('--next','周五公开样片')
+        self.call('write',KEY,'decisions','--as','甲','--kind','原话','--source','会议5','暂停制作，等我通知')
+        self.assertNotIn('周五公开样片',self.brief())
+        self.assertNotIn('周五公开样片',self.call('find'))
+        self.assertIn('周五公开样片',self.brief('--full'))
+        self.call('close',KEY,'--as','甲',V,self.v(),'--done',fail=True)
+
+    def test_public_and_specific_review(self):
+        self.setup('--knowledge','cards')
+        self.confirm('节奏','公共看法')
+        self.call('new','--idea','配色备选','--id',KEY,'--owner','甲')
+        self.call('new','--idea','网络扩容','--id','net-20261215-filming','--owner','甲')
+        self.assertIn('公共看法',self.kb('read','节奏','--scope','show'))
+        self.assertIn('配色备选',self.kb('review','--scope','show'))
+        self.assertNotIn('网络扩容',self.kb('review','--scope','show'))
+        self.assertNotIn('配色备选',self.kb('review','节奏','--scope','show'))
+
+    def test_readonly_settings_and_snapshot(self):
+        self.setup('--knowledge','cards')
+        self.assertIn('"cards"',self.call('--show',tool='setup'))
+        self.call('--show','--yes','--clean-demo',tool='setup',fail=True)
+        self.seed()
+        self.transfer('snapshot',self.src,self.src/'nested',fail=True)
+        self.transfer('stage',self.snap,self.src/'candidate','--source',self.src,fail=True)
+
+    def test_archived_header_mismatch(self):
+        self.new('--next','试印')
+        self.call('close',KEY,'--as','甲',V,self.v(),'--done','--summary','印完')
+        p=next((self.d/'tasks').rglob(KEY+'.md'))
+        p.write_text(p.read_text(encoding='utf8').replace('id: '+KEY,'id: '+OTHER),encoding='utf8')
+        self.call('check',fail=True)
+        self.setup('--knowledge','cards')
+        self.kb('collect',fail=True)
+
+    def test_local_entry_preserved(self):
+        p=self.d/'CLAUDE.md'
+        p.write_text('这是一份独立入口',encoding='utf8')
+        self.call('--yes','--lang','English',tool='setup',fail=True)
+        self.call('sync',fail=True)
+        self.assertFalse((self.d/'.tm-local.json').exists())
+        self.assertEqual(p.read_text(encoding='utf8'),'这是一份独立入口')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -42,7 +42,7 @@ def update_agents_language(lang: str) -> bool:
         f"- **语言约定**：一律使用 **{lang}** 回复用户并编写任务卡标题与正文"
         "（可通过 `tools/setup.py --lang \"<任意语言>\"` 随时修改）。目录名、文件名、卡号与元数据键名保持英文 ASCII。"
     )
-    updated = LANG_LINE_RE.sub(new_line, text, count=1) if LANG_LINE_RE.search(text) else text.rstrip() + "\n" + new_line + "\n"
+    updated = LANG_LINE_RE.sub(lambda _: new_line, text, count=1) if LANG_LINE_RE.search(text) else text.rstrip() + "\n" + new_line + "\n"
     if updated != text:
         tm.atomic_write(p, updated)
         return True
@@ -148,8 +148,13 @@ def configure_remote(detach_origin: bool, remote_url: str | None) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description="初始化工作记忆库（任意语言）、建首卡清示例或拼装独立岗位入口。")
     ap.add_argument("--yes", action="store_true")
-    ap.add_argument("--lang", default="简体中文", help="任意语言（如 简体中文、English、日本語、Español）")
-    ap.add_argument("--actor", default="助手", help="本机默认署名")
+    ap.add_argument("--lang", help="任意语言（如 简体中文、English、日本語、Español）")
+    ap.add_argument("--actor", help="本机默认署名")
+    ap.add_argument("--mode",choices=("solo","shared","roles"),help="单人、共享对话、固定岗位")
+    ap.add_argument("--knowledge",choices=("off","cards","extended"),help="关闭、仅卡、另加明确授权的摘录")
+    ap.add_argument("--kb-root",help="知识库目录，默认 knowledge")
+    ap.add_argument("--exclude",action="append",help="本机不允许记录的字面词，重复传入多个。不要传秘密。")
+    ap.add_argument("--show",action="store_true",help="只读显示设置概况")
     ap.add_argument("--remote", help="配置私有 Git 远端地址")
     ap.add_argument("--detach-origin", action="store_true", help="移除公开模板 origin，切纯本机模式")
     ap.add_argument("--first-id")
@@ -164,6 +169,8 @@ def main() -> None:
     ap.add_argument("--all-clients", action="store_true")
     args = ap.parse_args()
 
+    if args.show and len(sys.argv)!=2:
+        tm.die("--show 是独立的只读查询，请勿同时指定其他操作。",2)
     if args.role:
         if not args.out:
             tm.die("--role 必须配合 --out <目标目录>。")
@@ -175,13 +182,19 @@ def main() -> None:
         return
 
     if args.clean_demo and not args.first_title and not args.yes:
+        tm.protect_origin()
         removed, preserved = clean_demo()
         print(f"✓ 已清理 {len(removed)} 个内置示例（保留 templates/）" if removed else "没有可清理的内置示例。")
         if preserved:
             print(f"已保留含新留言的示例卡：{', '.join(preserved)}")
         return
 
-    lang, actor = args.lang.strip() or "简体中文", args.actor.strip() or "助手"
+    cfg = tm.settings()
+    if args.show:
+        print(json.dumps({k:cfg.get(k) for k in ("language","default_actor","mode","knowledge","kb_root")} | {"exclusions":len(cfg.get("exclude",[]))},ensure_ascii=False))
+        return
+    lang = tm.one_line(args.lang or cfg.get("language","简体中文"),"语言")
+    actor = tm.one_line(args.actor or cfg.get("default_actor","助手"),"署名")
     first_title, first_domain, first_next = args.first_title, args.first_domain, args.first_next
     detach_origin, remote_url = args.detach_origin, args.remote
 
@@ -203,10 +216,19 @@ def main() -> None:
                 first_domain = input(f"领域名（英文小写）[默认 {first_domain}]：").strip() or first_domain
                 first_next = input(f"下一步是什么？[默认 {first_next}]：").strip() or first_next
 
+    cfg.update(language=tm.one_line(lang,"语言"), default_actor=tm.one_line(actor,"署名"),
+               mode=args.mode or cfg.get("mode","solo"), knowledge=args.knowledge or cfg.get("knowledge","off"),
+               kb_root=args.kb_root or cfg.get("kb_root","knowledge"))
+    if args.exclude is not None:
+        cfg["exclude"] = [tm.one_line(x,"禁记词") for x in args.exclude]
+    if tm.scan_secrets(json.dumps(cfg,ensure_ascii=False)):
+        tm.die("设置不能含凭据。",2)
+    tm.verify_entry_mirrors()
     configure_remote(detach_origin, remote_url)
     tm.protect_origin()
     with tm.repo_lock():
-        tm.atomic_write(tm.LOCAL_CFG, json.dumps({"language": lang, "default_actor": actor}, ensure_ascii=False, indent=2) + "\n")
+        tm.verify_entry_mirrors()
+        tm.atomic_write(tm.LOCAL_CFG, json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
         agents_changed = update_agents_language(lang)
         mirrors, idx_paths = tm.sync_entry_mirrors(), tm.rebuild_indexes()
         if tm.in_git_repo():
@@ -217,7 +239,7 @@ def main() -> None:
     if first_title:
         tm.cmd_new(argparse.Namespace(
             id=args.first_id, domain=None if args.first_id else first_domain, slug=None if args.first_id else args.first_slug,
-            title=first_title, owner=actor, next=first_next, kb="none", tags="", summary=None, light=args.first_light, _no_push=True,
+            title=first_title, owner=None if cfg["mode"]=="shared" else actor, next=first_next, kb="none", tags="", summary=None, light=args.first_light, _no_push=True,
         ))
         removed, preserved = clean_demo()
         if removed:

@@ -1,84 +1,52 @@
-# Agent Working Memory (v2)
+# agent-work
 
-Developer preview. Use a private copy with its own remote. Read brief before editing. Pass --expect-version VERSION for summary replacement, close and decision replacement. Add --kind 原话 (quote) or --kind 转述 (paraphrase) and --source SOURCE to decisions. Use --replaces N to supersede an entry, then review the summary. Use brief --full for history and check --kb-root PATH to validate page IDs. See TESTING.md.
-[简体中文](README.md)
+**Keep the experience you build with AI. Pick up a task with a different assistant, and look back later to see how your thinking changed.**
 
-A lightweight, plain-Markdown, zero-dependency, Git-synced working memory system designed so any AI agent (Claude Code, Gemini CLI, Codex, OpenMausBot, or local models) can pick up your ongoing work without missing user decisions or repeating solved pitfalls.
+[中文](README.md) · [Setup](SETUP.md) · [Command guide](GUIDE.md) · [Checks](TESTING.md) · [Changelog](CHANGELOG.md)
 
-## 3-Layer Reading Model (Stop as soon as you have enough)
+**v2.1.0-rc.6 · Release candidate** · Synthetic examples · Python 3.11+ · Standard library · MIT. Local use requires no Git, database, or account with a particular model provider.
 
-1. **Layer 1 — Index**:
-   - `INDEX.md` (repo root): Constant-size global cockpit and domain router (totals, unread inbox alerts, waiting-for-user list, domain links).
-   - `tasks/<domain>/INDEX.md`: Focused active task list for one domain; specialist agents only read their own domain index.
-   - `tasks/ARCHIVE.md`: Standalone archive index; skipped during daily work (0 tokens), consulted only for historical lookup.
-2. **Layer 2 — Handover Brief**:
-   - `python3 tools/tm.py brief <id>`: Pins unread cross-role `inbox` notes on top, followed by Summary, current decisions, cautions, and a log line count.
-   - `python3 tools/tm.py find <terms>`: Searches header, Summary, User Decisions, Notes/Cautions, and Logs, printing only matched cards plus a single hit-location line.
-3. **Layer 3 — Full Card & Artifacts**:
-   - `tasks/<domain>/active/<id>.md` for complete history, plus `artifacts/` for large deliverables, screenshots, and raw logs.
+## Why this exists
 
-## Directory Layout (English Paths + Content in Any Language)
+Imagine working with an assistant on a screenplay for months. It knows why episode eight is on hold and which endings you have tried. Switch tools and you have to tell the story again. Even a complete transcript leaves a new collaborator with a difficult question. Which of your earlier decisions still apply?
 
-```text
-.
-├── AGENTS.md                   # Pure runtime rules for working AI (mirrored to CLAUDE.md / GEMINI.md)
-├── README.md / README.en.md    # Bilingual human documentation
-├── INDEX.md                    # Layer 1 global router index (auto-generated)
-├── agents/
-│   ├── AGENT.template.md
-│   └── <role>/AGENT.md
-├── tasks/
-│   ├── ARCHIVE.md
-│   └── <domain>/
-│       ├── INDEX.md
-│       ├── active/<id>.md
-│       ├── archive/<YYYY>/<id>.md
-│       └── inbox/<id>/
-├── templates/task.md
-├── artifacts/README.md         # Local output guide
-├── tests/                      # Source only, with isolated fixtures
-└── tools/
-    ├── setup.py                # Initial setup (any language), first-card demo cleanup & role compiler
-    └── tm.py                   # 7 daily commands (new/brief/find/write/note/close/sync) + check
-```
+Our goal is to keep personal context with its owner across models, programs, and devices. Task cards answer what is happening now, what can happen next, and what must wait. A separate knowledge collection lets you and future assistants look back at what you thought, the evidence you had, and how things changed.
 
-## Quick Start
+A writer should be able to speak naturally and leave the filing to an assistant. When context is limited, a short briefing gets you started. Even if a model can eventually read everything at once, your history will still be worth keeping.
 
-1. **Initialize language and confirm your Git destination (so private tasks are never pushed to a public template remote)**:
-   Supports ANY language your LLM speaks (e.g. `English`, `简体中文`, `日本語`, `Español`).
-   - **Local-only mode** (detach the inherited template `origin`):
-     ```bash
-     python3 tools/setup.py --yes --detach-origin --lang "English" --actor "my-ai" \
-       --first-domain misc --first-slug first-task --first-title "Set up my workspace" --first-light
-     ```
-   - **Multi-device Git sync** (point `origin` to your own private repository):
-     ```bash
-     python3 tools/setup.py --yes --remote <your-private-repo-url> --lang "English" --actor "my-ai" \
-       --first-domain misc --first-slug first-task --first-title "Set up my workspace" --first-light
-     ```
-   Or run `python3 tools/setup.py` interactively. Creating your first real card automatically removes the built-in demo cards (any real cards you create, demo cards with new notes, and `templates/` are always preserved). Always verify `git remote -v` before your first `tm.py sync` push.
+Imagine a phone or a pair of glasses quietly showing something you said on this topic two years ago. You can answer in your own words today and compare the two views afterward. **Earlier thoughts are a reference. You decide what you believe now.** The local text workflow lets you rehearse this example. Live listening, wearable hardware, and real-time notifications are outside this build.
 
-2. **Compile a specialist workspace entry (optional, for separate AI folders)**:
-   ```bash
-   python3 tools/setup.py --role netadmin --out /path/to/netadmin-workspace --all-clients
-   ```
-   Writes a short pointer to the shared workspace and role file. Existing files with different content are preserved. Shared clients can point to `agents/<role>/AGENT.md`.
+## Try it
 
-3. **Commands & Environment Notes**:
-   - Run `python3 tools/tm.py -h` or `python3 tools/tm.py <cmd> -h` for help. Use `python3` by default; if `python3` is unavailable (e.g. on some Windows setups), fall back to `python` or `py`. Prefer `--file <utf8.txt>` for multiline text.
-   - **Auto-push & Read-only Handover**: When a Git remote is configured, write commands (`new`/`write`/`note`/`close`) auto-push after committing; if pushing fails, the local commit is preserved with a clear notice (never force-pushed). If `sync` fails, you can still do read-only handover (`INDEX.md`, `brief`, `find`) while keeping in mind local copies may be stale and watching for conflicts before writing.
-   - **Ownership Scope Note**: Owner checks only guard against accidental edits, not impersonation.
-   - **Codex `workspace-write` Sandbox Note**: Codex's `workspace-write` sandbox mounts `.git` read-only (and disables network access by default), so `tm.py` cannot auto-commit inside it—files are still saved to disk, uncommitted paths are listed and recorded in `.tm-pending.json`, and the next write or `tm.py sync` with `.git` writable will automatically commit them. Recommended: keep `workspace-write` and run `python3 tools/tm.py sync` from a terminal outside the sandbox to commit and push. Fine-grained `.git`-only write allowance without disabling the sandbox (varies by Codex version): **TBD / unverified**.
+Unzip into a fresh private directory. Ask a file-capable assistant to read `AGENTS.md` there and tell you whether the backup rehearsal can upload at 8 p.m. Ask it to check the evidence and take no external action. There is a pending message to find. To inspect it yourself, run the following commands from the directory. On Windows use `python` if needed.
 
-## Planned and optional External Plugins (Zero Core Coupling)
+    python3 tools/tm.py --version
+    python3 tools/tm.py brief demo-20261210-backup-audit
+    python3 tools/tm.py brief demo-20261210-backup-audit --full
 
-- **Knowledge Base**: Separate repo (e.g. Obsidian); link via `kb:` and mark `settle: pending`.
-- **Dashboard**: Read-only parser over `INDEX.md` and `tasks/*/*.md`.
-- **Semantic Search**: Stable `id`, `domain`, `tags`, and fixed `##` headings are reserved; `.tm-index/` and `*.db` are already gitignored.
-- **Transcript Archive**: Independent chat exporters archive raw logs elsewhere; look up by verbatim quote + date without adding back-pointers to task cards.
+When ready, use a new copy. The example below clears pristine demo data, sets English as the working language, and creates an idea shared by your conversations. It remains parked until you decide to start.
 
-Tasks stay in their domain across handoffs. Legacy cards remain readable. See [local outputs](artifacts/README.md). Only the guide is tracked by default. Use the source tree for automated tests.
+    python3 tools/setup.py --yes --mode shared --actor Editor --lang English --clean-demo
+    python3 tools/tm.py new --idea "Try a behind-the-scenes short when captions work offline." --when "offline captions"
+    python3 tools/tm.py find --parked
+    python3 tools/tm.py check --strict
 
-## Resuming work
+## What works here
 
-A new model in the same role can resume via brief. Claim an offered task with close --owner and the current version. Waiting status is restored when recorded. For an explicitly authorized reassignment only, use the existing --force override and record the reason. Resolve duplicate IDs before writing. A decision replacement can include both --summary and --next. Otherwise review the pause before continuing. Use close --summary for the outcome and verification. Read full history when assessing legacy decisions or past failures.
+- Look up active and archived work, inspect recent decisions, retract an outdated constraint, and retain the original record. A stale update must be reconciled.
+- Save a single sentence and keep its ID when work begins. Repeated mentions can raise its review priority. Keep the professional source files in place and track progress once.
+- Use one assistant (`solo`), share tasks across chats (`shared`), or set stable owners (`roles`). Verified facts, user-authorized changes, and suggestions have separate paths.
+- Opt in to incremental collection from cards (`cards`) or also supply explicitly authorized excerpts (`extended`). Review candidates before accepting them. See current confirmed statements by topic. Request history separately. Assess new work independently before considering earlier observations.
+- Rehearse a migration on sanitized copies. Keep the working library intact while reviewing every old card, archive, attachment, and loose item. Check changes and practice recovery before switching.
+
+## Files and privacy
+
+Start at `INDEX.md`. Readable Markdown lives in `tasks/<domain>/active/`, `archive/` and `inbox/`. Optional role instructions live in `agents/`. See `templates/` and `artifacts/` for formats and large outputs. Knowledge collection is off by default. Its local JSON history lives in `knowledge/.agent-work/history.json` or a separate directory of your choice. `python3 tools/context.py read --history` renders confirmed history in Markdown.
+
+If you cloned a template, detach its remote first with `python3 tools/setup.py --yes --detach-origin` in the fresh clone. Verify your own private pull and push targets before enabling sync. Writes can push automatically. Back up ignored data, settings, artifacts, and snapshots separately. Git ignore rules and topic filters provide no access control or encryption. The assistant you choose has its own data handling policies.
+
+The scripts make no model API calls. An assistant interprets meaning and verifies permissions and sources. Opportunity lookup is literal and cannot activate a task. Semantic search, feeds, scheduled reminders, app-specific transcript importers and device integrations are optional future work. You can try the core independently. See `v1` for the earlier branch. Never install over a live library.
+
+## Reproduce the checks
+
+From a clean source archive with Git available for local sync tests, run `python3 -m unittest discover -s tests -v` and `python3 tests/field.py`. The latter builds 206 fictional cards and checks expected outcomes, including deliberate failures. Human review and a real restore rehearsal are separate. Operational instructions and fixtures use Chinese. The command-line flags are identical across languages.

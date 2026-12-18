@@ -14,3 +14,8 @@ artifacts/*
 *.db
 *.sqlite
 *.sqlite3
+
+# Local knowledge is never implicitly published
+knowledge/
+**/.agent-work/
+.migration/

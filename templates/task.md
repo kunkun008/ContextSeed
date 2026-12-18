@@ -4,6 +4,7 @@ title: <任务标题（使用你配置的语言）>
 domain: <domain>
 owner: <负责人>
 status: active
+form: standard
 next: <具体的下一步动作>
 updated: <YYYY-MM-DD HH:MM 操作者>
 kb: none
