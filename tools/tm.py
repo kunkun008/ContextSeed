@@ -867,6 +867,25 @@ def visible_step(head, sections):
     return head.get("next", "-")
 
 
+def linked_open_cards(tid):
+    """Read only local headers. No need to load an unrelated card's long log."""
+    for domain in domain_dirs():
+        for p in active_paths(domain):
+            if p.name=="INDEX.md" or p.stem==tid or p.is_symlink():
+                continue
+            with p.open(encoding="utf-8") as f:
+                if f.readline().strip()!="---":
+                    continue
+                fields={}
+                for line in f:
+                    if line.strip()=="---":
+                        break
+                    key,_,value=line.partition(":")
+                    fields[key.strip()]=value.strip()
+                if fields.get("related")==tid and status_of(fields) in OPEN_STATUSES:
+                    yield f"{p.stem}（{STATUS_LABELS[status_of(fields)]}）"
+
+
 def cmd_brief(a: argparse.Namespace) -> None:
     with repo_lock():
         show_brief(a)
@@ -899,6 +918,12 @@ def show_brief(a):
     for key,label in (("related","关联"),("when","重看条件"),("source","原始来源"),("category","类别"),("mentions","提及"),("form","形式")):
         if head.get(key):
             print(label+"："+head[key])
+    if head.get("category"):
+        links=list(linked_open_cards(tid))
+        if links:
+            print("关联本卡的未结事项（各自授权）："+"、".join(links))
+    if not finished and status_of(head) in ("active","handoff"):
+        print("状态与步骤只记录计划。执行前请核对授权范围，定稿不代表获准制作或发布。")
     if head.get("tags"):
         print(f"标签：{head['tags']}")
     print()
@@ -1043,6 +1068,8 @@ def cmd_find(a: argparse.Namespace) -> None:
                             break
                 print(f"  命中[{'/'.join(hit_secs)}]：{snippet}")
             matched += 1
+    if matched and not (a.parked or a.opportunity):
+        print("任务状态不代表当前授权，执行前核对原话与限制。")
     if not matched:
         print("（未找到匹配的任务卡）")
         if not a.all:

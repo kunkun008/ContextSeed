@@ -7,6 +7,10 @@ import json
 import re
 from pathlib import Path
 
+import sys
+
+# Resolve our sibling even when Python was launched with -I.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tm
 
 
@@ -79,6 +83,8 @@ def show(row, status=""):
         print(row["status"],row["summary"],row["decisions"],row["next"],row.get("latest",""),row.get("history",""),sep="\n")
     else:
         print(row["text"])
+    if row.get("_retries"):
+        print("重复记录保留在原件 · "+", ".join("#"+str(n) for n in row["_retries"]))
     if row.get("consent"):
         print("本次导入依据 · "+row["consent"])
     if row.get("reason") and row["kind"] in ("confirmed","retired"):
@@ -86,6 +92,29 @@ def show(row, status=""):
     if row.get("confirmation"):
         print("确认依据 · "+row["confirmation"])
     print()
+
+
+def same_decision(left, right):
+    # A second source, a different day or an intervening reversal is meaningful.
+    return (left["date"][:10]==right["date"][:10] and
+            all(left.get(k)==right.get(k) for k in
+                ("kind","scope","topic","text","source","confirmation","reason")))
+
+
+def visible_revisions(records):
+    """Fold only adjacent retries per topic in the view. Keep every stored record."""
+    last={}
+    for row in sorted(records,key=lambda r:(r["date"][:10],r["n"])):
+        if row["kind"]=="observation":
+            yield row
+            continue
+        key=row["scope"],row["topic"]
+        prev=last.get(key)
+        if prev and same_decision(prev,row):
+            prev.setdefault("_retries",[]).append(row["n"])
+            continue
+        last[key]=dict(row)
+        yield last[key]
 
 
 def process(a, path):
@@ -129,6 +158,13 @@ def process(a, path):
                     date=a.date or now,kind=a.kind,confirmation=a.confirmation)
         if a.reason is not None:
             item["reason"]=tm.one_line(a.reason,"本人说明")
+        if a.kind in ("confirmed","retired"):
+            prev=next((r for r in reversed(rows) if r["kind"] in ("confirmed","retired")
+                       and r["scope"]==item["scope"] and r["topic"]==item["topic"]
+                       and r["date"][:10]==item["date"][:10]),None)
+            if prev and same_decision(prev,item):
+                print(f"已存在 #{prev['n']}，同日同源的相同决定未重复写入。")
+                return
         add(item)
         save()
         print("已新增 #"+str(len(rows)))
@@ -150,14 +186,16 @@ def process(a, path):
     else:
         allowed={"public",*a.scope}
         # Preserve insertion order in storage. Backfilled evidence belongs on its original day.
-        matches=sorted(
-            (x for x in rows if x["kind"] in ("confirmed","retired","observation")
-             and x["scope"] in allowed and (not a.as_of or x["date"][:10] <= a.as_of)
-             and (not a.topic or a.topic.casefold() in x["topic"].casefold())),
-            key=lambda x:(x["date"], x["n"]))
-        if a.cmd=="read" and a.topic and not a.scope and not any(
+        matches=list(visible_revisions(
+            x for x in rows if x["kind"] in ("confirmed","retired","observation")
+            and x["scope"] in allowed and (not a.as_of or x["date"][:10] <= a.as_of)
+            and (not a.topic or a.topic.casefold() in x["topic"].casefold())))
+        if a.cmd=="read" and a.topic and not any(
                 x["kind"]!="observation" or a.observations for x in matches):
-            print("公共范围未找到可显示的记录。已获授权的项目或岗位请指定 --scope 标识。")
+            if a.scope:
+                print("该范围未匹配到主题。项目名可能与主题名不同，保留 --scope 和日期条件，改用 read --topics 查看有效主题，再查具体主题。")
+            else:
+                print("公共范围未找到可显示的记录。已获授权的项目或岗位请指定 --scope 标识。")
         if a.history or a.cmd=="review":
             # Only visible revisions up to the query day can supersede each other.
             next_revision={}
@@ -180,7 +218,10 @@ def process(a, path):
             latest={(x["scope"],x["topic"]):x for x in matches if x["kind"] in ("confirmed","retired")}
             for row in latest.values():
                 if row["kind"]=="confirmed":
-                    show(row)
+                    if a.topics:
+                        print(f"{row['scope']} · {row['topic']}")
+                    else:
+                        show(row)
         if a.cmd=="review" and not a.as_of:
             print("## 未授权执行的搁置事项")
             for _,head,_,_ in tm.all_active_cards():
@@ -215,10 +256,14 @@ def main():
         c=sub.add_parser(cmd)
         c.add_argument("topic",nargs="?")
         c.add_argument("--scope",action="append",default=[],help="默认仅公共知识。指定已授权的岗位或项目，可重复")
+        if cmd=="read":
+            c.add_argument("--topics",action="store_true",help="仅列所选范围和日期有效的定稿主题，不展开内容")
         c.add_argument("--history",action="store_true")
         c.add_argument("--as-of",type=historic_date,help="按资料日期回看截至当日的观点，不包含今天的待办")
         c.add_argument("--observations",action="store_true")
     a=cli.parse_args()
+    if a.cmd=="read" and a.topics and (a.history or a.observations or a.topic):
+        tm.die("--topics 只配合范围与查询日期，不带主题正文、历史或观察。",2)
     cfg=tm.settings()
     if cfg.get("knowledge") not in ("cards","extended"):
         tm.die("个人知识默认关闭。经同意后由 setup 选择 cards 或 extended。",2)

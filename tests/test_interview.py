@@ -671,5 +671,75 @@ class Interview(unittest.TestCase):
         self.assertIn('改为快节奏',self.brief())
 
 
+    def test_mixed_times(self):
+        self.setup('--knowledge','cards')
+        self.confirm('时长','先试七分钟','audio')
+        f=self.d/'knowledge/.agent-work/history.json'
+        today=json.loads(f.read_text(encoding='utf8'))['records'][0]['date'][:10]
+        a=('add','时长','改为五分钟','--kind','confirmed','--source','现场2',
+           '--confirmation','本人确认','--scope','audio')
+        self.kb(*a,'--date',today)
+        self.assertIn('改为五分钟',self.kb('read','时长','--scope','audio'))
+        before=f.read_bytes()
+        self.assertIn('已存在',self.kb(*a))
+        self.assertEqual(before,f.read_bytes())
+        self.kb('add','时长','历史一分钟','--scope','audio','--date','2020-12-01',
+                '--source','旧档','--confirmation','本人确认','--kind','confirmed')
+        self.assertIn('历史一分钟',self.kb('read','时长','--scope','audio','--as-of','2021-05-08'))
+        self.assertIn('改为五分钟',self.kb('read','时长','--scope','audio'))
+        self.assertEqual(3,self.kb('read','时长','--scope','audio','--history').count('## 时长'))
+
+    def test_repeated_revision(self):
+        self.setup('--knowledge','cards')
+        self.confirm('音量','轻声')
+        f=self.d/'knowledge/.agent-work/history.json'
+        obj=json.loads(f.read_text(encoding='utf8'))
+        first=obj['records'][0]
+        obj['records'].append(dict(first,n=2,date=first['date'][:10]))
+        f.write_text(json.dumps(obj,ensure_ascii=False),encoding='utf8')
+        before=f.read_bytes()
+        h=self.kb('read','音量','--history')
+        self.assertEqual(1,h.count('## 音量'))
+        self.assertIn('重复',h)
+        self.assertEqual(before,f.read_bytes())
+        self.confirm('音量','大声')
+        self.confirm('音量','轻声')
+        self.assertEqual(3,self.kb('read','音量','--history').count('## 音量'))
+        self.kb('add','音量','轻声','--kind','confirmed','--confirmation','另一次确认','--source','独立证据')
+        self.assertEqual(4,self.kb('read','音量','--history').count('## 音量'))
+        self.kb('add','音量','停用','--kind','retired','--confirmation','明确取消','--source','会议1')
+        self.assertNotIn('轻声',self.kb('read','音量'))
+        self.confirm('音量','轻声')
+        self.assertIn('轻声',self.kb('read','音量'))
+
+    def test_project_no_match(self):
+        self.setup('--knowledge','cards')
+        self.confirm('时长','三分钟','bridge')
+        self.confirm('构图','方形','other')
+        self.add('observation','旧观察','bridge')
+        self.add('draft','私人建议','bridge')
+        result=self.kb('read','桥','--scope','bridge')
+        self.assertIn('主题',result)
+        self.assertIn('--topics',result)
+        self.assertNotIn('三分钟',result)
+        catalog=self.kb('read','--topics','--scope','bridge')
+        self.assertIn('时长',catalog)
+        for s in ['方形','构图','三分钟','旧观察','私人建议']:
+            self.assertNotIn(s,catalog)
+        self.assertNotIn('时长',self.kb('read','--topics'))
+        self.assertNotIn('时长',self.kb('read','--topics','--scope','bridge','--as-of','2001-02-03'))
+
+    def test_link_visibility(self):
+        self.setup('--mode','shared')
+        self.call('new','--id',KEY,'--idea','拍摄海鸥')
+        self.call('new','--id',OTHER,'--related',KEY,'--idea','办摄影展')
+        self.assertIn(OTHER,self.brief())
+        prev=self.brief(key=OTHER)
+        self.call('write',KEY,'summary',V,self.v(),'--status','active','--next','做计划','本人已授权做计划')
+        self.assertIn(OTHER,self.brief())
+        self.assertIn('授权',self.call('find'))
+        self.assertEqual(prev,self.brief(key=OTHER))
+
+
 if __name__ == '__main__':
     unittest.main()
