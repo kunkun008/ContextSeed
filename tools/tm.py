@@ -49,10 +49,10 @@ LOCAL_CFG = ROOT / ".tm-local.json"
 RESERVED_DOMAINS = {"archive", "inbox"}
 ACTIVE_STATUSES = ("waiting", "active", "handoff")
 OPEN_STATUSES = (*ACTIVE_STATUSES, "parked")
-STATUS_LABELS = {"parked": "搁置", "waiting": "等用户", "active": "进行中", "handoff": "待接手", "done": "已结案", "cancelled": "已取消"}
+STATUS_LABELS = {"parked": "搁置", "waiting": "等用户或外部反馈", "active": "进行中", "handoff": "待接手", "done": "已结案", "cancelled": "已取消"}
 STATUS_ALIASES = {
     "parked": "parked", "搁置": "parked", "暂停": "parked",
-    "active": "active", "进行中": "active", "waiting": "waiting", "wait": "waiting", "等用户": "waiting",
+    "active": "active", "进行中": "active", "waiting": "waiting", "wait": "waiting", "等用户": "waiting", "等待反馈": "waiting", "等用户或外部反馈": "waiting",
     "handoff": "handoff", "待接手": "handoff", "done": "done", "closed": "done", "结案": "done", "已结案": "done",
     "cancelled": "cancelled", "canceled": "cancelled", "已取消": "cancelled",
 }
@@ -617,11 +617,11 @@ def rebuild_indexes() -> list[Path]:
 
         act_cnt = sum(len(d_groups[k]) for k in ACTIVE_STATUSES)
         u_part = f"，未读留言 {len(d_unread)}" if d_unread else ""
-        routes.append(f"- `{dom}`：活跃 {act_cnt} 张（等用户 {len(d_groups['waiting'])} / 进行中 {len(d_groups['active'])} / 待接手 {len(d_groups['handoff'])}{u_part}）｜搁置 {len(d_groups['parked'])} 张｜归档 {len(dom_arch)} 张 → `tasks/{dom}/INDEX.md`")
+        routes.append(f"- `{dom}`：活跃 {act_cnt} 张（等待反馈 {len(d_groups['waiting'])} / 进行中 {len(d_groups['active'])} / 待接手 {len(d_groups['handoff'])}{u_part}）｜搁置 {len(d_groups['parked'])} 张｜归档 {len(dom_arch)} 张 → `tasks/{dom}/INDEX.md`")
 
         d_lines = [
             f"# 领域索引：{dom}（脚本自动生成，勿手改）", "",
-            f"活跃：**{act_cnt} 张**（等用户 {len(d_groups['waiting'])} / 进行中 {len(d_groups['active'])} / 待接手 {len(d_groups['handoff'])}）｜搁置：**{len(d_groups['parked'])} 张**｜归档：**{len(dom_arch)} 张**（全部见 `tasks/ARCHIVE.md`）", "",
+            f"活跃：**{act_cnt} 张**（等待反馈 {len(d_groups['waiting'])} / 进行中 {len(d_groups['active'])} / 待接手 {len(d_groups['handoff'])}）｜搁置：**{len(d_groups['parked'])} 张**｜归档：**{len(dom_arch)} 张**（全部见 `tasks/ARCHIVE.md`）", "",
         ]
         if d_unread:
             d_lines += ["## 未读蜂群留言提醒", *d_unread, ""]
@@ -667,12 +667,12 @@ def rebuild_indexes() -> list[Path]:
     g_lines = [
         "# 全局路由索引 INDEX（第 1 层 · 脚本自动生成，勿手改）", "",
         "有线索先 find，已知编号直接 brief，缺线索按领域查。搁置用 find --parked，含历史用 --all。", "",
-        f"- 活跃任务：**{sum(counts[k] for k in ACTIVE_STATUSES)} 张**（等用户 {counts['waiting']} / 进行中 {counts['active']} / 待接手 {counts['handoff']}）｜搁置：**{counts['parked']} 张**｜未读留言卡：**{len(g_unread)} 张**｜待沉淀：**{len(g_settle)} 张**｜归档：{arch_ptr}",
+        f"- 活跃任务：**{sum(counts[k] for k in ACTIVE_STATUSES)} 张**（等待反馈 {counts['waiting']} / 进行中 {counts['active']} / 待接手 {counts['handoff']}）｜搁置：**{counts['parked']} 张**｜未读留言卡：**{len(g_unread)} 张**｜待沉淀：**{len(g_settle)} 张**｜归档：{arch_ptr}",
         f"- 岗位说明：{('、'.join(f'`agents/{r}/AGENT.md`' for r in roles) if roles else '无')}", "",
     ]
     if g_unread:
         g_lines += ["## 未读蜂群留言提醒", *cap_lines(g_unread, ROOT_LIST_CAP, "见各领域 INDEX.md"), ""]
-    g_lines += ["## 领域路由表", *(routes or ["- （暂无活跃领域）"]), "", "## 等用户拍板", *cap_lines(g_waiting, ROOT_LIST_CAP, "见各领域 INDEX.md"), ""]
+    g_lines += ["## 领域路由表", *(routes or ["- （暂无活跃领域）"]), "", "## 等待反馈", *cap_lines(g_waiting, ROOT_LIST_CAP, "见各领域 INDEX.md"), ""]
     if g_settle:
         g_lines += ["## 待沉淀给知识库", *cap_lines(g_settle, ROOT_LIST_CAP, "运行 tm.py find --all 查看"), ""]
     g_text = "\n".join(g_lines).rstrip() + "\n"
@@ -908,7 +908,9 @@ def show_brief(a):
             print(f"  - ({np.name}) {' '.join(np.read_text(encoding='utf-8').strip().splitlines())}")
         print()
     if not review or a.full:
-        label = "历史摘要，勿执行" if review or finished or status_of(head)=="parked" else "摘要"
+        label = "历史摘要，勿执行" if review or finished else "摘要"
+        if not (review or finished) and status_of(head)=="parked":
+            label = "搁置摘要，未授权执行"
         print(f"【{label}】\n" + (sections.get("摘要") or "（空）"))
         if review and a.full:
             print("原下一步（待复核）：" + head.get("next", "-"))
@@ -955,6 +957,19 @@ def _clip_hit_line(line: str, terms: list[str], limit: int = 80) -> str:
     return ("…" if start > 0 else "") + s[start:end] + ("…" if end < len(s) else "")
 
 
+def matches_clue(condition, news):
+    """Literal hints only. Suppress explicit negatives, never infer authorization."""
+    parts = condition.casefold().split()
+    news = news.casefold()
+    if not parts or re.search(r"不再支持|尚不支持|不支持|未支持|暂不支持|取消支持|停止支持|does not support|no longer supports", news):
+        return False
+    if all(word in news for word in parts):
+        return True
+    # Allow a capability announcement between two adjacent Chinese keywords.
+    compact = re.sub(r"(?<=[一-鿿])(?:现已|现在|已经|已|新增)?(?:支持|提供|具备)(?=[一-鿿])", "", news)
+    return all(word in news or word in compact for word in parts)
+
+
 def cmd_find(a: argparse.Namespace) -> None:
     if problems := conflicts(card_locations()):
         die("\n".join(problems.values()), 2)
@@ -962,6 +977,8 @@ def cmd_find(a: argparse.Namespace) -> None:
     matched = 0
     candidates = []
     pool = all_active_cards() + (all_archived_cards() if a.all else [])
+    if a.opportunity is not None and not a.opportunity.strip():
+        die("请输入非空资讯。",2)
     if a.parked or a.opportunity:
         pool.sort(key=lambda row: int(row[1].get("mentions","1")) if row[1].get("mentions","1").isdigit() else 0, reverse=True)
     for p, h, _, secs in pool:
@@ -969,7 +986,7 @@ def cmd_find(a: argparse.Namespace) -> None:
         if a.parked or a.opportunity:
             if st != "parked":
                 continue
-            if a.opportunity and (not h.get("when") or h["when"].casefold() not in a.opportunity.casefold()):
+            if a.opportunity is not None and not matches_clue(h.get("when",""), a.opportunity):
                 continue
         elif st == "parked" and not a.all and not terms:
             continue
@@ -1080,6 +1097,18 @@ def cmd_write(a: argparse.Namespace) -> None:
             guard_revision(a,p)
         elif not a.evidence:
             require_owner(head, who, a.id, f"write {sec}")
+        if a.title is not None:
+            guard_revision(a,p)
+            if sec not in ("摘要","用户决定") or (sec=="用户决定" and (not direct or not a.summary)):
+                die("改题须随摘要，或随含新摘要的原话决定一起更新。",2)
+            if a.authorized is None:
+                require_owner(head,who,a.id,"改题")
+            title=one_line(a.title,"标题")
+            refuse_mojibake(title,"标题")
+            if title!=head["title"]:
+                history("原题 · "+head["title"])
+                head["title"]=title
+                title_line="# "+title
         if a.retire:
             guard_revision(a,p)
             if not direct:
@@ -1117,7 +1146,7 @@ def cmd_write(a: argparse.Namespace) -> None:
                 guard_revision(a,p)
                 target = normalize_status(a.status)
                 if target not in ("waiting","parked","active"):
-                    die("通过决定只能切换等用户、搁置和进行中。",2)
+                    die("通过决定只能切换等待反馈、搁置和进行中。",2)
                 if target == "active" and not (a.summary and a.next and a.next.strip().lower() not in VAGUE_NEXT):
                     die("恢复任务请同时更新摘要和下一步。",2)
                 change_status(head,target)
@@ -1144,6 +1173,8 @@ def cmd_write(a: argparse.Namespace) -> None:
                 head["form"]="standard"
                 for k in ALL_SECTIONS:
                     sections.setdefault(k,"")
+        if sec=="摘要" and needs_review(head,sections) and head.get("pending_review")!="yes":
+            history("复核前摘要 · "+sections["摘要"].replace("\n"," / ")+" 原步骤 · "+head["next"])
         orig_sections = dict(sections)
         if sec == "摘要":
             guard_revision(a,p)
@@ -1193,6 +1224,8 @@ def cmd_write(a: argparse.Namespace) -> None:
     print(f"已写入 {a.id}「{sec}」（by {who}）")
     if a.status:
         print(f"状态：{STATUS_LABELS[status_of(head)]}（{status_of(head)}）")
+    if sec=="用户决定" and not a.title and (a.replaces or a.retire):
+        print("请核对标题是否含失效内容。可用 write ID summary --title 新标题 配合最新版本改题。")
     if sec=="用户决定" and needs_review(head,sections):
         print("旧动作已暂停，核对后用 write 更新摘要及下一步。")
 
@@ -1563,7 +1596,7 @@ def cmd_check(a: argparse.Namespace) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="tm.py", description="极简任务记忆工具（7 条日常命令 + 只读 check）。", epilog="提示：运行 `python3 tools/tm.py <子命令> -h` 查看参数与示例。")
+    p = argparse.ArgumentParser(prog="tm.py", description="极简任务记忆工具（7 条日常命令 + 只读 check）。", epilog="追加进展用 write ID log 正文。用 python3 tools/tm.py <子命令> -h 查看参数与示例。")
     p.add_argument("--version",action="version",version="agent-work 2.1.0-rc.6")
     sp = p.add_subparsers(dest="cmd", required=True)
 
@@ -1584,7 +1617,7 @@ def build_parser() -> argparse.ArgumentParser:
     group.add_argument("--todo",help="以后要做的事，默认搁置")
     s.add_argument("--related",help="已存在的关联卡号")
     s.add_argument("--source",help="原始出处或提及位置")
-    s.add_argument("--when",help="重看条件的关键词")
+    s.add_argument("--when",help="重看条件，空格分隔的关键词须全部命中")
     s.set_defaults(fn=cmd_new)
 
     s = sp.add_parser("brief", help="读接手包（置顶未读蜂群留言 + 摘要 + 用户决定 + 注意事项 + 日志行数）", epilog="示例：python3 tools/tm.py brief net-20261210-openclaw")
@@ -1608,6 +1641,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("section", help="摘要 / 用户决定 / 注意事项 / 日志（亦接受英文）")
     s.add_argument("text", nargs="*")
     s.add_argument("--file", help="从 UTF-8 文件读取正文（Windows 多行推荐）")
+    s.add_argument("--title",help="随摘要或含摘要的决定改题，保留原题。需要版本与修改权")
     s.add_argument("--as", dest="who")
     s.add_argument("--next")
     s.add_argument("--status",help="暂停即 parked（搁置），等回复用 waiting。恢复 active 须有授权和下一步")
@@ -1619,7 +1653,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--summary", help="原话决定与 --next 一起提交已核对摘要，搁置可免 --next")
     s.add_argument("--source",help="决定必填，注意事项和日志可选。跨岗核实用 --evidence")
     s.add_argument("--kind", choices=["原话","转述"])
-    s.add_argument("--when",help="补充搁置重看条件，需版本")
+    s.add_argument("--when",help="补充搁置重看条件，多个关键词用空格分隔，需版本")
     s.add_argument("--mention", action="store_true",help="配合 log 记录重复提及，不恢复执行")
     s.add_argument("--evidence", help="配合 log 提供已核实进展的出处")
     s.add_argument("--authorized", help="本人明确授权代更的出处，需配合版本")
@@ -1666,7 +1700,7 @@ def build_parser() -> argparse.ArgumentParser:
 def normalize_argv(argv: list[str]) -> list[str]:
     if not argv or argv[0] not in ("write", "note") or any(x in ("-h", "--help") for x in argv):
         return argv
-    val_opts = {"--when","--authorized","--retire","--evidence","--summary","--expect-version","--replaces","--kind","--source","--as", "--next", "--status", "--kb", "--tags", "--file"} if argv[0] == "write" else {"--as", "--ack", "--file"}
+    val_opts = {"--title","--when","--authorized","--retire","--evidence","--summary","--expect-version","--replaces","--kind","--source","--as", "--next", "--status", "--kb", "--tags", "--file"} if argv[0] == "write" else {"--as", "--ack", "--file"}
     flag_opts = {"--force","--mention"} if argv[0] == "write" else {"--ack-all", "--force"}
     opts, pos, i = [], [], 1
     while i < len(argv):

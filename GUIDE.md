@@ -22,19 +22,23 @@
     python3 tools/tm.py find --opportunity "资料乙提到支持离线字幕"
     python3 tools/tm.py write ID summary --expect-version SHA --status active --next "试拍三十秒" "已获准试拍，原片不动"
 
-`--idea` 和 `--todo` 自动生成标题与编号，默认归入 misc，可指定 `--domain`。提及计数仅用于回顾排序，仅在本人再提时增加。外部消息可用 `write ID log --source 来源 "线索，待核实"`，不计为重提。后补重看条件用 `write ID log --mention --when 关键词 --expect-version SHA "新线索"`。匹配只提供候选，助手要核实资讯日期、来源、实际障碍及适用性。建议一个可验证的小试，未经授权不启动。自行重新评估的是提醒价值，不替用户同意新行动。初始记录随同一编号保留。
+`--idea` 和 `--todo` 自动生成标题与编号，默认归入 misc，可指定 `--domain`。提及计数仅用于回顾排序，仅在本人再提时增加。外部消息可用 `write ID log --source 来源 "线索，待核实"`，不计为重提。后补重看条件用 `write ID log --mention --when 关键词 --expect-version SHA "新线索"`。重看条件宜选简短且有区分度的词。多个词用空格分隔时需要全部出现，也兼容部分中文「已支持」类表达。明确的否定词可能过滤整条资讯，一次传入一则短消息，查无结果时也可从搁置列表复核。匹配只提供候选，助手要核实资讯日期、来源、实际障碍及适用性。建议一个可验证的小试，未经授权不启动。自行重新评估的是提醒价值，不替用户同意新行动。初始记录随同一编号保留。
 
     python3 tools/tm.py new --light --status waiting --domain show --slug episode-eight --title "第八集等回音" --next "等导演回复" --source script.md
     python3 tools/tm.py close ID --expect-version SHA --status parked
     python3 tools/tm.py close ID --expect-version SHA --done --summary "已收回复，核对通过，成稿在 artifacts/show/"
 
-省略 `--light` 开标准卡。摘要写当前情况，下一步用 `--next` 单独维护。解除搁置须明确下一步。`waiting` 表示等人回复，`parked` 和「暂停」都表示搁置，不在当前行动队列。历史步骤用 `brief ID --full` 查看。`--cancel` 取消，`--done` 完成，未读留言未处理不能归档。结案说明需给出做法、证据、剩余不确定项和产物位置。用 `--settle` 可标注沉淀状态，增量整理也覆盖未标注卡。
+省略 `--light` 开标准卡。摘要写当前情况，下一步用 `--next` 单独维护。解除搁置须明确下一步。`waiting` 表示等用户或外部反馈，下一步写清等待对象，`parked` 和「暂停」都表示搁置，不在当前行动队列。历史步骤用 `brief ID --full` 查看。`--cancel` 取消，`--done` 完成，未读留言未处理不能归档。结案说明需给出做法、证据、剩余不确定项和产物位置。用 `--settle` 可标注沉淀状态，增量整理也覆盖未标注卡。
 
 ## 更正与跨岗更新
 
     python3 tools/tm.py write ID decisions --kind 原话 --source 访谈3 "先用钢琴"
     python3 tools/tm.py write ID notes --source 访谈3 "禁用风琴"
     python3 tools/tm.py write ID decisions --kind 原话 --source 访谈4 --expect-version SHA --replaces 1 --retire 1 --status parked --summary "只留原声，暂停制作" --next none "撤回刚才的选曲和禁令，先停"
+
+    python3 tools/tm.py write ID summary --title "开场选曲" --expect-version SHA "开场已暂停，等通知"
+
+改题请用本卡最新版本并提交完整的当前摘要。上例用于已搁置的卡。确认变更时也能在带新摘要的原话决定中加 `--title`。原题存日志，编号和引用不变。只有负责人、共享对话中的共享卡维护者或本人明确授权的代更者可改题。
 
 先从 `brief` 读出两类编号，各自独立。`--replaces` 仅替代一条当前决定，`--retire` 可重复指定多个限制。撤销限制或改状态要有本人原话和来源。只有转述时注明 `--kind 转述`。同步更新时同时给出 `--summary` 与 `--next`，搁置可省略后者。无法确定新摘要时同时省略 `--summary` 与 `--next`，旧行动暂停待核。已保存的决定与限制历史用 `--full` 查。新授权另记，不能从旧摘要推断。
 
@@ -73,7 +77,7 @@
     python3 tools/context.py read 分镜 --history --observations --scope show
     python3 tools/context.py review --scope show
 
-使用同一项目或岗位的稳定标识。未指定 `--scope` 时只查公共知识，查无结果不能推断其他范围也没有。明确的定稿与撤销需要 `--confirmation`，普通试用、他人转述和推测留作候选。
+只有观点确认、没有独立行动时，在已允许的知识范围存定稿，不新开执行任务。历史回顾按范围与主题标明后续取代者或截至所查日期有效的记录。使用同一项目或岗位的稳定标识。未指定 `--scope` 时只查公共知识，查无结果不能推断其他范围也没有。明确的定稿与撤销需要 `--confirmation`，普通试用、他人转述和推测留作候选。
 
 补录有确切日期的旧观点用 `add ... --date 2023-06-02`，实际录入时间另存。用 `read 旁白 --as-of 2024-07-01` 查截至当日的定稿。`review --as-of` 只回顾观点，不拼入今天的搁置任务。相同主题与范围按资料日期取最新决定，只有日期的记录排在当天带时刻的记录前，时间相同按录入先后。日期不明的旧想法先留候选。本人明确说明的变化缘由可在确认或撤销时用 `--reason` 留下，并给出来源。废止用 `--kind retired` 并给出 `--confirmation`。普通 `read` 仅取公共和显式指定范围，默认不含观察、草稿和原始摘录。用不同短名区分岗位和项目。上下文中已有的偏好无须全库再读，临时调整不用固化为永久偏好。先依据当次表现独立判断，明确回顾时才引用旧观察。解释变化时分别写已知缘由、可能性和未知。`review` 展示历史及搁置线索，无定时或通知。可把输出保存成私人 Markdown。
 

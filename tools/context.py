@@ -68,10 +68,10 @@ def pending_sources(feed):
                 yield dict(event,kind="excerpt")
 
 
-def show(row):
+def show(row, status=""):
     kind={"task":"卡片候选","excerpt":"摘录候选","draft":"未确认","observation":"AI 阶段观察",
           "confirmed":"本人确认","retired":"停止沿用"}[row["kind"]]
-    print(f"## {row['topic']} · {kind}")
+    print(f"## {row['topic']} · {kind}" + (" · "+status if status else ""))
     print(f"{row['date']} · {row['scope']} · {row['source']} · {row['actor']} · #{row['n']}")
     if row["kind"]=="task":
         if row.get("review") or row.get("unread"):
@@ -115,6 +115,8 @@ def process(a, path):
         if len(rows)>before:
             save()
         print("新增候选",len(rows)-before,"；未自动定稿。")
+        if a.feed:
+            print("明确授权存入知识的定稿另用 add --kind confirmed --scope 范围 --confirmation 依据，按历史顺序逐条保存。仅存观点不自动产生跟进任务。")
     elif a.cmd=="add":
         if a.kind in ("confirmed","retired") and not (a.confirmation or "").strip():
             tm.die("请用 --confirmation 给出本人明确表态的依据。推测请作为 draft 或 observation。",2)
@@ -157,9 +159,23 @@ def process(a, path):
                 x["kind"]!="observation" or a.observations for x in matches):
             print("公共范围未找到可显示的记录。已获授权的项目或岗位请指定 --scope 标识。")
         if a.history or a.cmd=="review":
+            # Only visible revisions up to the query day can supersede each other.
+            next_revision={}
+            labels={}
+            for row in reversed(matches):
+                if row["kind"] not in ("confirmed","retired"):
+                    continue
+                key=row["scope"],row["topic"]
+                if key in next_revision:
+                    labels[row["n"]]=f"已由 #{next_revision[key]} 取代"
+                elif row["kind"]=="confirmed":
+                    labels[row["n"]]="截至查询日有效" if a.as_of else "当前有效"
+                else:
+                    labels[row["n"]]="截至查询日已撤销" if a.as_of else "当前已撤销"
+                next_revision[key]=row["n"]
             for row in matches:
                 if row["kind"] in ("confirmed","retired") or (a.observations and row["kind"]=="observation"):
-                    show(row)
+                    show(row,labels.get(row["n"],""))
         else:
             latest={(x["scope"],x["topic"]):x for x in matches if x["kind"] in ("confirmed","retired")}
             for row in latest.values():

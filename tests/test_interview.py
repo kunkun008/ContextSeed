@@ -597,5 +597,79 @@ class Interview(unittest.TestCase):
         self.assertIn('搁置',self.brief())
 
 
+    def test_retitle(self):
+        self.setup('--mode','shared','--knowledge','cards')
+        self.call('new','--id',KEY,'--title','前奏用旧曲','--status','parked','--summary','选曲待核对')
+        d=('write',KEY,'decisions','--kind','原话','--source','访谈3','--as','乙')
+        self.call(*d,V,self.v(),'前奏用旧曲')
+        prev=self.v()
+        self.call(*d,V,prev,'--replaces','1','--title','前奏配乐','--summary','保留环境音','取消选曲')
+        b=self.brief()
+        self.assertIn('前奏配乐',b)
+        self.assertNotIn('前奏用旧曲',b)
+        self.assertIn('原题',self.brief('--full'))
+        self.assertIn('前奏用旧曲',self.brief('--full'))
+        self.assertIn('搁置摘要',b)
+        self.assertNotIn('前奏用旧曲',self.call('find','--parked'))
+        self.assertNotIn('前奏用旧曲',(self.d/'tasks/show/INDEX.md').read_text(encoding='utf8'))
+        self.kb('collect')
+        self.assertIn('前奏配乐',self.kb('queue'))
+        self.call('write',KEY,'summary','--title','已过期',V,prev,'旧状态',fail=True)
+
+    def test_retitle_guards(self):
+        self.new('--next','等签字')
+        v=self.v()
+        for extra in [('--as','乙',V,v),('--as','甲',),('--as','甲',V,v,'--title','多行\n文字')]:
+            self.call('write',KEY,'summary','--title','临时名',*extra,'新内容',fail=True)
+        self.call('write',KEY,'log','--as','乙','--evidence','单据','--title','临时名',V,v,'交接',fail=True)
+        self.call('write',KEY,'decisions','--as','乙','--kind','原话','--source','记录7','--title','临时名',V,v,'追加',fail=True)
+        self.assertEqual(v,self.v())
+        self.call('write',KEY,'summary','--as','甲','--title','定稿讨论',V,v,'等待签字')
+        self.assertIn('定稿讨论',self.brief())
+        self.assertIn('原题',self.brief('--full'))
+
+    def test_split_clues(self):
+        self.new('--idea','河堤取景','--when','全景相机 防抖')
+        self.new('--idea','河畔拍鸟','--when','全景相机防抖',key=OTHER)
+        for phrase in ['全景相机已支持防抖','防抖功能已移植到全景相机']:
+            result=self.call('find','--opportunity',phrase)
+            self.assertIn(KEY,result)
+            self.assertIn('仅线索',result)
+        self.assertIn(OTHER,self.call('find','--opportunity','全景相机已支持防抖'))
+        for wrong in ['相机换肤','全景相机升级','全景相机不支持防抖','已支持防抖']:
+            self.assertNotIn(KEY,self.call('find','--opportunity',wrong))
+            self.assertNotIn(OTHER,self.call('find','--opportunity',wrong))
+        self.assertNotIn(KEY,self.call('find'))
+        self.assertIn('搁置',self.brief())
+
+    def test_history_labels(self):
+        self.setup('--knowledge','cards')
+        self.confirm('布局','竖向','gallery')
+        self.confirm('布局','横向','gallery')
+        self.confirm('布局','圆形','cinema')
+        a=self.kb('read','布局','--history','--scope','gallery')
+        self.assertIn('已由 #2 取代',a)
+        self.assertEqual(a.count('当前有效'),1)
+        self.assertNotIn('圆形',a)
+        self.kb('add','布局','留白','--date','2022-02-02','--kind','confirmed',
+                '--source','旧版','--scope','gallery','--confirmation','本人确认')
+        b=self.kb('read','布局','--scope','gallery','--as-of','2023-02-02','--history')
+        self.assertIn('截至查询日有效',b)
+        self.assertNotIn('当前有效',b)
+        self.assertNotIn('取代',b)
+        self.assertIn('已由 #1 取代',self.kb('review','--scope','gallery'))
+
+    def test_summary_only_revision(self):
+        self.new('--summary','起初考虑慢节奏','--next','交给剪辑')
+        self.call('write',KEY,'decisions','--as','甲','--kind','原话','--source','访谈6','撤回，先停')
+        self.call('write',KEY,'summary','--as','甲',V,self.v(),'--status','parked','--next','等通知','改为快节奏，暂不执行')
+        self.assertNotIn('慢节奏',self.brief())
+        self.assertIn('慢节奏',self.brief('--full'))
+        self.assertIn('搁置摘要',self.brief())
+        self.assertNotIn('交给剪辑',self.brief())
+        self.assertIn('交给剪辑',self.brief('--full'))
+        self.assertIn('改为快节奏',self.brief())
+
+
 if __name__ == '__main__':
     unittest.main()

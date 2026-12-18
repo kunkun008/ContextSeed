@@ -45,7 +45,7 @@ Start at `INDEX.md`. Readable Markdown lives in `tasks/<domain>/active/`, `archi
 
 If you cloned a template, detach its remote first with `python3 tools/setup.py --yes --detach-origin` in the fresh clone. Verify your own private pull and push targets before enabling sync. Writes can push automatically. Back up ignored data, settings, artifacts, and snapshots separately. Git ignore rules and topic filters provide no access control or encryption. The assistant you choose has its own data handling policies.
 
-The scripts make no model API calls. An assistant interprets meaning and verifies permissions and sources. Opportunity lookup is literal and cannot activate a task. Semantic search, feeds, scheduled reminders, app-specific transcript importers and device integrations are optional future work. You can try the core independently. See `v1` for the earlier branch. Never install over a live library.
+The scripts make no model API calls. An assistant interprets meaning and verifies permissions and sources. Opportunity lookup uses keywords and a small set of phrase rules and cannot activate a task. Semantic search, feeds, scheduled reminders, app-specific transcript importers and device integrations are optional future work. You can try the core independently. See `v1` for the earlier branch. Never install over a live library.
 
 ## Reproduce the checks
 
