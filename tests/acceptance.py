@@ -54,6 +54,8 @@ def run(out):
     require(count and int(count[1]) == units.count(" ... ok\n") and units.rstrip().endswith('OK'),
             "有跳过、未执行或未识别的测试")
     require(units.count("(test_flow.Flow.") >= 19, "旧版回归缺失")
+    for module, minimum in (("test_new_actor",1),("test_real_regression",8),("test_release",3)):
+        require(units.count("("+module+".") >= minimum, module+" 实测回归缺失")
     print("命令测试", count[1], flush=True)
     with (SCENARIOS / "interview.tsv").open(encoding="utf8") as f:
         rows = list(csv.DictReader(f, delimiter="\t"))

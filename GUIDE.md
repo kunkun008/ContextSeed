@@ -113,3 +113,15 @@
 Use `find --all TERM` for history, `brief ID` for current decisions and revision, and `brief ID --full` for historical evidence. Use `new --idea TEXT` to capture, `write ID log --mention TEXT` to append a related thought, and `write ID summary --status active --expect-version SHA --next STEP TEXT` after authorization. Use `note` for suggestions. A verified cross-role fact uses `write ID log --as ACTOR --evidence SOURCE TEXT`. A delegated update needs `--authorized SOURCE` and the latest revision. Only acknowledge individual messages after review.
 
 For a migration rehearsal, snapshot an approved data-only directory, review every mapping in review.json, stage into a new directory, and restore to a third directory. Check hashes against the source, pending notes, changed instructions, and late additions. Old work remains authoritative until reviewed. No command switches production.
+### 路径和意图复核
+
+用 `python3 tools/tm.py check --strict --review`。当前摘要、下一步和注意事项的旧前缀触发警告，仅历史引用单独提示。决定原文保留，仍在使用的文件另在摘要写明。需严格验证的库内文件在摘要独立写一行 `必要文件：相对路径`，一行一项。确认缺失报错，外部路径、符号链接及权限不足报未核实。不会检查任意文本提到的所有文件。
+
+复核提示列出等待卡及通过 related 双向关联或当前摘要明确引用已归档完成卡的活跃项。核对最后一次本人表态、承诺、期限与交付证据。仅讨论、AI 提议、未回复和迁移日期都不能单独证明继续或放弃。相关卡完成不自动结案，另核对未交付部分。无显式关联的跨卡冲突仍需人工比对。
+回归用 `python3 -m unittest discover -s tests`，另见 tests/real_scenarios.md。
+
+### 每月额度与客户端入口
+
+按北京时间每月 1 日恢复的额度，可在当前摘要独立写一行 `月度额度耗尽：2026-12`。再次耗尽时用最新月份替换这一行。brief、find 和重建后的索引按读取或生成日期显示估计值，不改变卡片状态，不验证余额或在线情况。其他结算规则不适用。
+
+入口默认同文。确认客户端会读同目录 AGENTS.md 后，可在试用副本执行 `python3 tools/setup.py --yes --gemini-entry short`，用 full 恢复。已有自定义内容不会自动覆盖。短入口并不保证客户端会加载规则，应在新对话核对。

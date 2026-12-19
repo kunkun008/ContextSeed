@@ -682,6 +682,9 @@ def rebuild_indexes() -> list[Path]:
     return touched
 
 
+GEMINI_POINTER = "先读取同目录 AGENTS.md 并遵循其中的工作区约定。无法读取时暂停写入。\n"
+
+
 def verify_entry_mirrors():
     src = ROOT / "AGENTS.md"
     if src.is_symlink():
@@ -691,19 +694,23 @@ def verify_entry_mirrors():
     current = src.read_text(encoding="utf8")
     for name in ("CLAUDE.md","GEMINI.md"):
         dst=ROOT/name
-        if dst.is_symlink() or (dst.exists() and dst.read_text(encoding="utf8")!=current):
+        allowed = (current, GEMINI_POINTER) if name=="GEMINI.md" else (current,)
+        if dst.is_symlink() or (dst.exists() and dst.read_text(encoding="utf8") not in allowed):
             die(f"{name} 已有独立内容，停止自动同步。请先在副本核对入口。",2)
 
 
-def sync_entry_mirrors() -> list[Path]:
+def sync_entry_mirrors(gemini_entry=None) -> list[Path]:
     src = ROOT / "AGENTS.md"
     if not src.exists():
         return []
     content, changed = src.read_text(encoding="utf-8"), []
     for name in ("CLAUDE.md", "GEMINI.md"):
         dst = ROOT / name
-        if not dst.exists() or dst.read_text(encoding="utf-8") != content:
-            atomic_write(dst, content)
+        short = name=="GEMINI.md" and (gemini_entry=="short" or
+            (gemini_entry is None and dst.exists() and dst.read_text(encoding="utf8")==GEMINI_POINTER))
+        desired = GEMINI_POINTER if short else content
+        if not dst.exists() or dst.read_text(encoding="utf-8") != desired:
+            atomic_write(dst, desired)
             changed.append(dst)
         elif in_git_repo() and run_git("ls-files", "--error-unmatch", "--", name).returncode != 0:
             changed.append(dst)
@@ -751,8 +758,8 @@ def cmd_new(a: argparse.Namespace) -> None:
         die("请提供 --id，或同时提供 --domain 与 --slug。")
         return
 
-    actor = default_actor(a.owner)
-    owner = "@shared" if not a.owner and settings().get("mode") == "shared" else actor
+    actor = default_actor(getattr(a, "who", None) or a.owner)
+    owner = one_line(a.owner, "负责人") if a.owner else ("@shared" if settings().get("mode") == "shared" else actor)
     p, nxt = active_card_path(tid), (a.next or "待定").strip()
     category = "idea" if getattr(a,"idea",None) is not None else "todo" if getattr(a,"todo",None) is not None else ""
     initial = normalize_status(a.status) if getattr(a,"status",None) else "active"
@@ -797,7 +804,7 @@ def cmd_new(a: argparse.Namespace) -> None:
         if locate_card(tid, include_archive=True):
             die(f"任务卡已存在：{tid}")
         atomic_write(p, text)
-        git_commit_paths(f"new {tid} by {owner}", [p, *rebuild_indexes()], auto_push=not getattr(a, "_no_push", False))
+        git_commit_paths(f"new {tid} by {actor}", [p, *rebuild_indexes()], auto_push=not getattr(a, "_no_push", False))
     print(f"已开{'轻卡' if a.light else '标准卡'}：{tid}（{rel_str(p)}）")
     print(f"负责人：{owner}｜状态：{STATUS_LABELS[head['status']]}")
     if settings().get("mode")=="shared" and owner!="@shared":
@@ -857,6 +864,14 @@ def needs_review(head, sections):
                 and head.get("reviewed_decisions") != decision_digest(sections))
 
 
+def monthly_view(sections, today):
+    months = re.findall(r"^月度额度耗尽：([0-9]{4}-(?:0[1-9]|1[0-2]))$", sections.get("摘要", ""), re.M)
+    if len(months) != 1 or months[0] > today.strftime("%Y-%m"):
+        return ""
+    state = "本月已用尽" if months[0] == today.strftime("%Y-%m") else "按每月1日重置规则推定有额度"
+    return state + "（北京时间，不代表在线，未查询实时余额）"
+
+
 def visible_step(head, sections):
     if status_of(head) == "parked" or (status_of(head) == "handoff" and head.get("resume_status") == "parked"):
         return "搁置中，未授权执行"
@@ -864,7 +879,8 @@ def visible_step(head, sections):
         return "已结束"
     if needs_review(head, sections):
         return "暂停，核对最新决定与限制后重写摘要"
-    return head.get("next", "-")
+    view = monthly_view(sections, dt.datetime.now(TZ).date())
+    return (view + "｜" if view else "") + head.get("next", "-")
 
 
 def linked_open_cards(tid):
@@ -1538,7 +1554,27 @@ def protect_origin():
             die("请先通过 setup.py --detach-origin 断开模板仓库，或切换至自己的私有仓库。",2)
 
 
+def required_file_status(name):
+    # 仅核对显式声明的库内依赖，不探测外部主机或库外路径。
+    path = Path(name)
+    if not name or path.is_absolute() or ".." in path.parts or "\\" in name or ":" in name:
+        return "未核实"
+    try:
+        target = ROOT
+        for part in path.parts:
+            target = target / part
+            if target.is_symlink():
+                return "未核实"
+        import stat
+        return "存在" if stat.S_ISREG(target.stat().st_mode) else "缺失"
+    except (FileNotFoundError, NotADirectoryError):
+        return "缺失"
+    except (OSError, ValueError):
+        return "未核实"
+
+
 def cmd_check(a: argparse.Namespace) -> None:
+    history, review, completed, reverse = [], [], set(), set()
     errors, warnings, active_titles, today = list(conflicts(card_locations()).values()), [], [], dt.datetime.now(TZ).date()
     for dom_dir in domain_dirs():
         for p in active_paths(dom_dir):
@@ -1565,8 +1601,22 @@ def cmd_check(a: argparse.Namespace) -> None:
                 errors.append(f"{rel_str(p)}: 缺少「## 摘要」或内容为空")
             if any(v.strip()!=head.get("next") for v in STEP.findall(sections.get("摘要",""))):
                 errors.append(f"{rel_str(p)}: 下一步冲突")
-            if LEGACY_PATH_RE.search(text):
-                warnings.append(f"{rel_str(p)}: 含过期路径前缀")
+            current = "\n".join([head.get("next", ""), head.get("title", "")] +
+                [body for key, body in sections.items()
+                 if key not in {"迁移前原件", "日志", "用户决定", "初始记录"}])
+            if LEGACY_PATH_RE.search(current):
+                warnings.append(f"{rel_str(p)}: 当前引用含过期路径前缀")
+            elif LEGACY_PATH_RE.search(text):
+                history.append(tid)
+            for line in current.splitlines():
+                if line.startswith("必要文件："):
+                    result = required_file_status(line.partition("：")[2].strip())
+                    if result != "存在":
+                        (errors if result == "缺失" else warnings).append(f"{rel_str(p)}: 必要文件{result}")
+            if a.review and status_of(head) in ACTIVE_STATUSES:
+                refs = set(re.findall(r"\b[a-z0-9]+-\d{8}-[a-z0-9][a-z0-9-]*", current, re.ASCII))
+                refs.add(head.get("related",""))
+                review.append((tid, refs, status_of(head)))
             if STATUS_ALIASES.get(head.get("status", "").lower(), "") in ACTIVE_STATUSES:
                 if (u := parse_date(head.get("updated", ""))) and (today - u).days > 14:
                     warnings.append(f"{rel_str(p)}: 已超过 {(today - u).days} 天未更新")
@@ -1588,6 +1638,9 @@ def cmd_check(a: argparse.Namespace) -> None:
                 errors.append(f"{rel_str(p)}: 命中疑似敏感信息（{'、'.join(hits)}）")
             try:
                 head,_,sections=parse_card(text, rel_str(p))
+                if status_of(head) == "done" and head.get("id") == p.stem:
+                    completed.add(p.stem)
+                    reverse.add(head.get("related",""))
                 if head.get("id")!=p.stem or not CARD_ID_RE.fullmatch(p.stem):
                     errors.append(f"{rel_str(p)}: 归档卡编号与路径不一致")
                 if head.get("status","").lower() not in STATUS_ALIASES or status_of(head) not in ("done","cancelled"):
@@ -1618,6 +1671,13 @@ def cmd_check(a: argparse.Namespace) -> None:
         print(f"  [错] {e}")
     for w in warnings:
         print(f"  [警] {w}")
+    if history:
+        print(f"  [历史] 仅历史引用旧路径 {len(history)} 张：" + "、".join(history))
+    for tid, related, state in review:
+        if related & completed or tid in reverse:
+            print(f"  [复核] {tid} 关联卡已完成，核对本卡剩余目标")
+        elif state == "waiting":
+            print(f"  [复核] {tid} 核对等待对象及承诺，未回复不等于放弃")
     if errors or (a.strict and warnings):
         sys.exit(1)
 
@@ -1632,6 +1692,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--domain")
     s.add_argument("--slug")
     s.add_argument("--title",help="灵感或以后待办省略时由原句生成")
+    s.add_argument("--as",dest="who",help="实际建卡人，未配置默认署名时使用")
     s.add_argument("--owner",help="共享对话通常省略，仅指定固定负责人时填写")
     s.add_argument("--status",help="初始状态 active、waiting（等回复）、parked（暂停或搁置）")
     s.add_argument("--next", default="待定")
@@ -1718,6 +1779,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_sync)
 
     s = sp.add_parser("check", help="只读巡检")
+    s.add_argument("--review", action="store_true", help="列出等待与关联完成复核候选，不改变状态")
     s.add_argument("--strict", action="store_true")
     s.add_argument("--kb-root",help="按知识页 id 校验活跃和归档任务的 kb 引用")
     s.set_defaults(fn=cmd_check)

@@ -167,6 +167,7 @@ def main() -> None:
     ap.add_argument("--role", help="拼装指定岗位（agents/<角色>/AGENT.md）")
     ap.add_argument("--out", help="配合 --role：输出目录")
     ap.add_argument("--all-clients", action="store_true")
+    ap.add_argument("--gemini-entry", choices=("short","full"), help="只在能读取 AGENTS.md 的客户端选 short")
     args = ap.parse_args()
 
     if args.show and len(sys.argv)!=2:
@@ -230,14 +231,14 @@ def main() -> None:
         tm.verify_entry_mirrors()
         tm.atomic_write(tm.LOCAL_CFG, json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
         agents_changed = update_agents_language(lang)
-        mirrors, idx_paths = tm.sync_entry_mirrors(), tm.rebuild_indexes()
+        mirrors, idx_paths = tm.sync_entry_mirrors(args.gemini_entry), tm.rebuild_indexes()
         if tm.in_git_repo():
             to_commit = [*idx_paths, *mirrors, *([ROOT / "AGENTS.md"] if agents_changed else [])]
             tm.git_commit_paths(f"setup: configure language ({lang}), indexes, and mirrors", to_commit)
 
     print(f"✓ 已初始化（language={lang}, default_actor={actor}），同步入口镜像并重建索引。")
     if agents_changed:
-        print("已同步 AGENTS.md、CLAUDE.md、GEMINI.md 的语言约定。")
+        print("已更新工作区入口。")
     if cfg["mode"]=="shared":
         print("共享对话建卡通常省略 --owner，除非使用者指定固定负责人。")
     print("配置完成后，请核对同一条消息中的跟进、决定与灵感。先 find 查重，需要等待回复可 new --status waiting，留待以后用 new --idea 或 --todo。只读或禁记时不写。")
