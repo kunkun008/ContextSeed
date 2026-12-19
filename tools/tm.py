@@ -1550,7 +1550,7 @@ def kb_index(root):
 def protect_origin():
     if in_git_repo():
         remotes=run_git("remote","get-url","--push","--all","origin").stdout.lower().splitlines()
-        if any(re.search(r"github[.]com[:/][^/]+/agent-work(?:\.git)?/?$",remote.strip()) for remote in remotes):
+        if any(re.search(r"github[.]com[:/][^/]+/(?:agent-work|contextseed)(?:\.git)?/?$",remote.strip()) for remote in remotes):
             die("请先通过 setup.py --detach-origin 断开模板仓库，或切换至自己的私有仓库。",2)
 
 
@@ -1684,7 +1684,7 @@ def cmd_check(a: argparse.Namespace) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="tm.py", description="极简任务记忆工具（7 条日常命令 + 只读 check）。", epilog="追加进展用 write ID log 正文。用 python3 tools/tm.py <子命令> -h 查看参数与示例。")
-    p.add_argument("--version",action="version",version="agent-work 2.1.0-rc.6")
+    p.add_argument("--version",action="version",version="ContextSeed 2.1.0-rc.6")
     sp = p.add_subparsers(dest="cmd", required=True)
 
     s = sp.add_parser("new", help="开新卡（--light 建自然生长轻卡）", epilog="示例：python3 tools/tm.py new --domain net --slug router-dns --title '排查 DNS' --owner 运维示例 --next '验证 DoH'")

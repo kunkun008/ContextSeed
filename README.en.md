@@ -1,10 +1,14 @@
-# agent-work
+# ContextSeed
 
-**Personal context you own. Pick up your work with a different AI today. Years from now, trace how and why your thinking changed.**
+**A personal context system you own across models, apps, devices and time.**
 
-[中文](README.md) · [Setup](SETUP.md) · [Command guide](GUIDE.md) · [Checks](TESTING.md) · [Changelog](CHANGELOG.md) · [Download RC6](https://github.com/kunkun008/agent-work/releases/download/v2.1.0-rc.6/agent-work-v2.1.0-rc.6.zip)
+Help tomorrow’s AI understand your past, and your future self see how you became who you are today.
 
-agent-work gives you and your assistants a shared record of decisions, evidence and progress in a local folder. It uses Markdown task cards, indexes and Python tools. Point a new assistant with file and command access at that folder. You can speak naturally while the assistant looks up and maintains the relevant records.
+[中文](README.md) · [Setup](SETUP.md) · [Command guide](GUIDE.md) · [Checks](TESTING.md) · [Changelog](CHANGELOG.md) · [Download RC6](https://github.com/kunkun008/ContextSeed/releases/download/v2.1.0-rc.6/agent-work-v2.1.0-rc.6.zip)
+
+Formerly agent-work. RC5 and RC6 archives retain their original names. Extract them separately. Older tools do not recognize the new repository name. Never connect personal data to this public repository.
+
+ContextSeed gives you and your assistants a shared record of decisions, evidence and progress in a local folder. It uses Markdown task cards, indexes and Python tools. Point a new assistant with file and command access at that folder. You can speak naturally while the assistant looks up and maintains the relevant records.
 
 **The scope of the core is settled.** v2.1.0-rc.6 is a release candidate. Core work will focus on fixes, compatibility and reliability. Most new capabilities will ship as separate, optional plugins. Local use needs Python 3.11+ and its standard library. No plugin, database, Git or background service is required. MIT licensed.
 

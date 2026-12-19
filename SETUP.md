@@ -5,7 +5,7 @@
 1. 核对工作目录，读 `python3 tools/setup.py --show` 和 `python3 tools/tm.py --version`。`configured: false` 表示本机未初始化。已有设置优先沿用，旧工作库单独处理。不要覆盖现有入口或把一个旧库当空白模板。检查 `TM_ROOT`、`TM_ACTOR` 是否指向预期目录和身份。
 2. 从说话习惯和工作安排推断。一个固定助手用 `solo`。开多个对话共同续做用 `shared`，建卡省略 `--owner`，共享卡归 `@shared`，操作保留实际署名。有固定分工用 `roles`，每个助手用自己的 `--as` 或环境变量 `TM_ACTOR`，建卡指明 `--owner`。混合场景可在 shared 下为少数卡指定负责人。切换模式不会批量改旧卡。
 3. 默认本机、用户常用语言、知识关闭。用户允许只从卡片整理才用 `cards`，明确允许今后持续导入指定摘录才用 `extended`。仅授权单次文件时，保持 `cards`，用 `python3 tools/context.py collect --feed 文件 --once 授权出处`。敏感内容不保存。同目录知识默认在 `knowledge/`，外部位置用 `--kb-root`，切换只改指向。只问无法从现有信息判断且会改变数据去向或权限的问题。
-4. 推荐用独立解压目录。若克隆了模板，先用 `--detach-origin` 断开模板，勿在有真实远端的旧库执行。只在核实目标为用户自己的私有仓库后使用 `--remote`。启用 Git 时写卡可能自动推送，GitHub 上名为 agent-work 的推送目标会被拦截，私人仓库使用其他名称。地址拦截不能鉴别所有公开仓库。不要在地址、任务或命令中放凭据。
+4. 推荐用独立解压目录。若克隆了模板，先用 `--detach-origin` 断开模板，勿在有真实远端的旧库执行。只在核实目标为用户自己的私有仓库后使用 `--remote`。启用 Git 时写卡可能自动推送，GitHub 上名为 ContextSeed 或 agent-work 的推送目标会被拦截，私人仓库使用其他名称。地址拦截不能鉴别所有公开仓库。不要在地址、任务或命令中放凭据。
 5. 用下方相符的一条配置，读回 `--show`。首张真实卡先查重。空白模板转自用时 `--clean-demo` 只清除内置且未改的示例，已修改或有新留言的保留。传 `--first-title` 建首卡也会清未改示例。演示和接手已有工作无需清理。用 `python3 tools/tm.py check --strict` 复核，原始示例刻意有未读提醒。
 
     python3 tools/setup.py --yes --mode solo --actor 助手 --lang 简体中文

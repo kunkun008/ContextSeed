@@ -1,4 +1,4 @@
-# agent-work · 接手入口
+# ContextSeed · 接手入口
 
 - **语言约定**：默认使用简体中文回复和记录。目录、文件、编号、字段名用英文 ASCII。
 - 首次配置读 `SETUP.md`。日常只读此入口和适用的 `agents/<岗位>/AGENT.md`。没有专岗就沿用当前对话。命令例子按需查 `GUIDE.md`。根目录运行 Python 3.11+，Windows 可用 `python`。所有任务写入只用 `python3 tools/tm.py`，索引由工具生成。

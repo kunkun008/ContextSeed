@@ -1,10 +1,14 @@
-# agent-work
+# ContextSeed
 
-**一套保存在自己手里的个人上下文系统。今天换一个 AI，工作能接着做。几年后回头看，你还能知道自己为什么改变了想法。**
+**跨越模型、软件、设备与时间，始终由你持有的个人上下文系统。**
 
-[English](README.en.md) · [第一次使用](SETUP.md) · [操作手册](GUIDE.md) · [验收](TESTING.md) · [版本记录](CHANGELOG.md) · [下载 RC6](https://github.com/kunkun008/agent-work/releases/download/v2.1.0-rc.6/agent-work-v2.1.0-rc.6.zip)
+让未来的 AI 理解过去的你，也让未来的你看见自己是如何成为今天的自己。
 
-agent-work 用本地 Markdown 任务卡、索引和 Python 工具，把散落在不同对话里的决定、依据和进度，整理成你和其他助手都能读的记录。把同一个工作目录交给有文件和命令权限的新助手，它就能按需查阅。日常你照常说话，查卡和维护记录交给助手。
+[English](README.en.md) · [第一次使用](SETUP.md) · [操作手册](GUIDE.md) · [验收](TESTING.md) · [版本记录](CHANGELOG.md) · [下载 RC6](https://github.com/kunkun008/ContextSeed/releases/download/v2.1.0-rc.6/agent-work-v2.1.0-rc.6.zip)
+
+原开发代号为 agent-work。已发布的 RC5、RC6 压缩包保留原名。请单独解压使用，旧版工具不识别新仓库名，切勿将私人工作目录关联到公开仓库。
+
+ContextSeed 用本地 Markdown 任务卡、索引和 Python 工具，把散落在不同对话里的决定、依据和进度，整理成你和其他助手都能读的记录。把同一个工作目录交给有文件和命令权限的新助手，它就能按需查阅。日常你照常说话，查卡和维护记录交给助手。
 
 **基础库的功能范围已经定型。** 当前发布的是 v2.1.0-rc.6 候选版。后续基础库以修复、兼容和可靠性为主，大部分新能力将通过独立可选插件提供。单机使用只需 Python 3.11+ 标准库，无需安装插件、数据库、Git 或常驻服务。MIT 许可。
 
@@ -58,7 +62,7 @@ agent-work 用本地 Markdown 任务卡、索引和 Python 工具，把散落在
 
 ## 给第一次试用的朋友
 
-每个人各自下载 [RC6 安装包](https://github.com/kunkun008/agent-work/releases/download/v2.1.0-rc.6/agent-work-v2.1.0-rc.6.zip)，解压到自己的空目录。准备 Python 3.11+，给能读写本地文件、运行命令的助手选择解压后的 agent-work 文件夹。普通网页对话无法直接维护电脑上的文件。
+每个人各自下载 [RC6 安装包](https://github.com/kunkun008/ContextSeed/releases/download/v2.1.0-rc.6/agent-work-v2.1.0-rc.6.zip)，解压到自己的空目录。准备 Python 3.11+，给能读写本地文件、运行命令的助手选择解压后的项目文件夹。普通网页对话无法直接维护电脑上的文件。
 
 复制这段话给助手即可开始。
 

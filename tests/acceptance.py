@@ -72,7 +72,7 @@ def run(out):
         require(len(results)==26 and all(r.get("passed") is True for r in results), "场景检查失败")
         require("合成演练完成" in log, "缺少恢复演练结果")
         (out / "field.json").write_bytes(raw)
-    lines = ["# agent-work " + (ROOT/"VERSION").read_text().strip() + " · 可复查结果",
+    lines = ["# ContextSeed " + (ROOT/"VERSION").read_text().strip() + " · 可复查结果",
              "", f"{count[1]} 项命令测试及 26 项场景检查通过。206 张原卡加一项新待办完成合成演练。",
              "", "一条测试可支持多个问题。以下只证明程序行为，真实使用与人工判断需另附回件。",
              "", "## 逐题证据", ""]
