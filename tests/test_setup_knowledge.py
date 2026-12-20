@@ -50,9 +50,9 @@ class SetupKnowledgeChoice(unittest.TestCase):
         self.assertEqual(self.config()["knowledge"], "off")
         self.assertFalse((self.root / "knowledge").exists())
         self.assertIn("已按默认关闭", r.stdout)
-        self.assertIn("确认长期知识库与原文层两项选择", r.stdout)
+        self.assertIn("确认长期知识库和原文层的选择", r.stdout)
         again = self.run_tool("setup.py", "--yes")
-        self.assertNotIn("确认长期知识库与原文层两项选择", again.stdout)
+        self.assertNotIn("确认长期知识库和原文层的选择", again.stdout)
 
     def test_explicit_choice_survives_rerun(self):
         for mode in ("cards", "extended", "off"):
@@ -84,42 +84,49 @@ class SetupKnowledgeChoice(unittest.TestCase):
     def test_interactive_choices(self):
         choices = (("", "", "off", "off"), ("1", "n", "off", "off"),
                    ("9\n2", "maybe\ny", "cards", "on"), ("1", "2", "off", "on"),
-                   ("3", None, "extended", "on"))
+                   ("3", "", "extended", "on"), ("3", "n", "extended", "off"))
         for knowledge_answer, raw_answer, knowledge, raw in choices:
             with self.subTest(knowledge_answer=knowledge_answer, raw_answer=raw_answer):
                 (self.root / ".tm-local.json").unlink(missing_ok=True)
-                raw_input = f"{raw_answer}\n" if raw_answer is not None else ""
-                r = self.interactive(f"\n\n{knowledge_answer}\n{raw_input}\n")
+                r = self.interactive(f"\n\n{knowledge_answer}\n{raw_answer}\n\n\n")
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(self.config()["knowledge"], knowledge)
                 self.assertEqual(self.config()["raw"], raw)
                 for text in ("关闭（默认）", "从任务整理", "任务加指定资料", "不会删除"):
                     self.assertIn(text, r.stdout)
-                if raw_answer is not None:
-                    self.assertIn("adapters/README.md 的 9 字段统一 JSONL", r.stdout)
-                    self.assertLess(r.stdout.index("请选择 1、2 或 3"), r.stdout.index("原文层 ["))
-                else:
-                    self.assertNotIn("原文层 [", r.stdout)
+                self.assertIn("adapters/README.md 的 9 字段统一 JSONL", r.stdout)
+                self.assertLess(r.stdout.index("请选择 1、2 或 3"), r.stdout.index("原文层 ["))
+                self.assertLess(r.stdout.index("原文层 ["), r.stdout.index("接入范围 ["))
+                self.assertIn("接入范围为仅当前目录", r.stdout)
         r = self.interactive("\n\n\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("任务加指定资料", r.stdout)
         self.assertNotIn("原文层 [", r.stdout)
+        self.assertNotIn("接入范围 [", r.stdout)
+
+    @unittest.skipUnless(pty, "needs a POSIX terminal")
+    def test_interactive_external_scopes_defer_to_confirmed_path(self):
+        for number, kind in (("2", "项目规则文件"), ("3", "用户级规则文件")):
+            with self.subTest(scope=number):
+                (self.root / ".tm-local.json").unlink(missing_ok=True)
+                result = self.interactive(f"\n\n1\nn\n9\n{number}\n\n")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("请输入 1、2 或 3，直接回车为仅当前目录", result.stdout)
+                self.assertIn(kind, result.stdout)
+                self.assertIn("同意，再单独运行 --attach-entry", result.stdout)
+                self.assertNotIn(b"contextseed:entry:start", (self.root / "AGENTS.md").read_bytes())
 
     def test_noninteractive_setup_requires_confirmation_before_writing(self):
         demo = Path("tasks/demo/active/demo-20261210-quick-check.md")
         (self.root / demo).parent.mkdir(parents=True)
-        has_builtin = (BASE / demo).is_file()
-        if has_builtin:
-            shutil.copyfile(BASE / demo, self.root / demo)
-        else:
-            (self.root / demo).write_text("---\nid: demo-20261210-quick-check\ntitle: Demo\n---\n", encoding="utf-8")
+        (self.root / demo).write_text("---\nid: demo-20261210-quick-check\ntitle: Demo\n---\n", encoding="utf-8")
         before = {p.relative_to(self.root): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
         for options in ((), ("--lang", "简体中文", "--clean-demo"),
                         ("--knowledge", "off", "--raw", "on")):
             with self.subTest(options=options):
                 r = self.run_tool("setup.py", *options)
                 self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-                for phrase in ("非交互终端", "确认长期知识库与原文层", "可按需自定义",
+                for phrase in ("非交互终端", "确认长期知识库、原文层和接入范围", "可按需自定义",
                                "--yes、--knowledge 和 --raw"):
                     self.assertIn(phrase, r.stderr)
                 self.assertEqual({p.relative_to(self.root): p.read_bytes()
@@ -129,20 +136,17 @@ class SetupKnowledgeChoice(unittest.TestCase):
 
         cleanup = self.run_tool("setup.py", "--clean-demo")
         self.assertEqual(cleanup.returncode, 0, cleanup.stderr)
-        if has_builtin:
-            self.assertFalse((self.root / demo).exists())
-        else:
-            self.assertTrue((self.root / demo).exists())
+        self.assertEqual((self.root / demo).read_bytes(), before[demo])
         self.assertFalse((self.root / ".tm-local.json").exists())
 
     def test_noninteractive_guard_and_partial_yes_reminder_in_english(self):
         r = self.run_tool("setup.py", "--lang", "English")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn("long-term knowledge base and raw archive", r.stderr)
+        self.assertIn("long-term knowledge base, raw archive, and entry scope", r.stderr)
         r = self.run_tool("setup.py", "--yes", "--lang", "English", "--knowledge", "off")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("omitted at least one core option", r.stdout)
-        self.assertIn("confirm both the long-term knowledge base and raw archive", r.stdout)
+        self.assertIn("confirm the long-term knowledge base and raw archive", r.stdout)
 
     def test_manual_and_prompt_agree(self):
         manual = (BASE / "SETUP.md").read_text(encoding="utf-8").replace("**", "")
@@ -155,7 +159,13 @@ class SetupKnowledgeChoice(unittest.TestCase):
     def test_first_setup_and_unsupported_client_manual_contract(self):
         manual = (BASE / "SETUP.md").read_text(encoding="utf-8")
         for phrase in ("首次安装前先问用户（硬规则）", "必须停下来", "等用户回复后再运行",
-                       "长期知识库和原文层", "首轮没有提到某项，必须先问",
+                       "长期知识库、原文层和接入范围", "首轮没有提到某项，必须先问",
+                       "仅当前目录 / 仅指定项目 / 全局生效",
+                       "ContextSeed 只在自身目录的对话中生效", "切到其他业务项目文件夹后，助手看不到",
+                       "不要把包含本机绝对路径的指针提交到共享分支", ".git/info/exclude", "已跟踪的文件不受忽略规则影响",
+                       "跨项目读写外部", "加入客户端允许目录", "以本机客户端实查为准",
+                       "完整路径并取得同意", "python3 tools/setup.py --attach-entry <目标文件路径>",
+                       "python3 tools/setup.py --remove-entry <目标文件路径>",
                        "协作方式（单人/多对话/固定岗位）、语言、私有 Git 同步、Obsidian 图谱、整理频率和禁记词",
                        "9 字段统一 JSONL 协议，自行核实", "只读导出和转换方案",
                        "adapters/export_openmausbot.py", "--dry-run", "<private>",

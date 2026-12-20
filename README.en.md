@@ -4,13 +4,13 @@
 
 Help tomorrow’s AI understand your past, and your future self see how you became who you are today.
 
-[中文](README.md) · [Setup](SETUP.md) · [Command Guide](GUIDE.md) · [Testing & Checks](TESTING.md) · [Changelog](CHANGELOG.md) · [Download v2.2.0-rc.2](https://github.com/kunkun008/ContextSeed/releases/download/v2.2.0-rc.2/ContextSeed-v2.2.0-rc.2.zip)
+[中文](README.md) · [Setup](SETUP.md) · [Command Guide](GUIDE.md) · [Testing & Checks](TESTING.md) · [Changelog](CHANGELOG.md) · [Download v2.2.0-rc.3](https://github.com/kunkun008/ContextSeed/releases/download/v2.2.0-rc.3/ContextSeed-v2.2.0-rc.3.zip)
 
 > Formerly codenamed `agent-work` (earlier `v2.1.0-rc.5` and `v2.1.0-rc.6` archives retain the legacy filename; starting with `v2.2.0-rc.1`, release packages use `ContextSeed`). Extract into a fresh private folder, and never connect personal data to this public template repository.
 
 ContextSeed stores your decisions, evidence, progress, and long-term context as readable local Markdown and structured history, maintained by Python standard-library scripts. Whether you use Claude Code, Codex, Cursor today or switch to a brand-new assistant tomorrow, point it at the same local folder and it can pick up accurately on demand. You talk normally; the assistant looks up and maintains the records.
 
-- **Current release status:** **`v2.2.0-rc.2` (v2.2 preview release)** is out. Local use requires only Python 3.11+ and its standard library—no database, vector store, cloud account, Git, or background daemon. MIT licensed.
+- **Current release status:** **`v2.2.0-rc.3` (v2.2 preview release)** is out. Local use requires only Python 3.11+ and its standard library—no database, vector store, cloud account, Git, or background daemon. MIT licensed.
 - **What’s new in this preview:** Built-in opt-in unified workspace knowledge (`knowledge/` short pages for humans & Obsidian + managed archive blocks, off by default during `setup`), fail-closed `<private>` filtering & dynamic untrusted fences, lightweight stale-intent review (`tm.py stale`), and read-only task-to-raw provenance (`tm.py trace` over a unified 9-field local JSONL schema).
 
 ---
@@ -39,17 +39,17 @@ The answer spans multiple readings, revisions, and turning points. **Task cards 
 
 ![Illustrative links between a final scene, reading notes, character motivation, and sound design](docs/images/obsidian.png)
 
-*Illustration of fictional notes in an Obsidian workflow, not an app screenshot. In `v2.2.0-rc.2`, `setup.py` can initialize a unified `knowledge/` starter scaffold (short pages + managed archives) plus optional incremental `.obsidian/graph.json` presets, and `context.py sync --lint --note` syncs archives, runs link/orphan checks, and appends an update log entry. Obsidian’s [graph view](https://help.obsidian.md/plugins/graph) renders note links; the links shown here were chosen by hand.*
+*Illustration of fictional notes in an Obsidian workflow, not an app screenshot. In `v2.2.0-rc.3`, `setup.py` can initialize a unified `knowledge/` starter scaffold (short pages + managed archives) plus optional incremental `.obsidian/graph.json` presets, and `context.py sync --lint --note` syncs archives, runs link/orphan checks, and appends an update log entry. Obsidian’s [graph view](https://help.obsidian.md/plugins/graph) renders note links; the links shown here were chosen by hand.*
 
 ---
 
 ## First Trial: No Commands Required—Just Talk to Your Assistant
 
-1. Download the [v2.2.0-rc.2 ZIP archive](https://github.com/kunkun008/ContextSeed/releases/download/v2.2.0-rc.2/ContextSeed-v2.2.0-rc.2.zip) from Releases and extract it into a **fresh empty folder**.
+1. Download the [v2.2.0-rc.3 ZIP archive](https://github.com/kunkun008/ContextSeed/releases/download/v2.2.0-rc.3/ContextSeed-v2.2.0-rc.3.zip) from Releases and extract it into a **fresh empty folder**.
 2. Make sure **Python 3.11+** is installed, and open that folder with an assistant that has local file and command access (plain web chats cannot maintain local files directly).
-3. You can simply say “Install this project for me.” On first setup, the assistant should ask you to choose whether to enable the long-term knowledge base and the local raw archive. You can customize other settings as needed. You can also give both choices up front:
+3. You can simply say “Install this project for me.” On first setup, the assistant should ask about the long-term knowledge base, the local raw archive, and entry scope (current directory only, selected projects, or global). You can customize other settings as needed or give all three choices up front:
 
-> Read AGENTS.md and SETUP.md and confirm this is a freshly extracted sample copy. Keep everything local, share tasks across multiple conversations, leave the long-term knowledge library and raw archive off for now, clear only unchanged sample entries, and do not enable remote sync. Save an idea for me: “Leave only the radio sound in the final scene,” and do not start working on it. Tell me where you saved it.
+> Read AGENTS.md and SETUP.md and confirm this is a freshly extracted sample copy. Use ContextSeed only in its own directory, share tasks across multiple conversations, leave the long-term knowledge library and raw archive off for now, clear only unchanged sample entries, and do not enable remote sync. Save an idea for me: “Leave only the radio sound in the final scene,” and do not start working on it. Tell me where you saved it.
 
 4. Start a brand-new conversation pointing at the same folder and ask:
 
@@ -59,16 +59,16 @@ Expected result: the new conversation finds the idea and clearly states that it 
 
 ---
 
-## Clear Scope: Shipped in v2.2.0-rc.2 vs. Later v2.2 Work vs. Future Extensions
+## Clear Scope: Shipped in v2.2.0-rc.3 vs. Later v2.2 Work vs. Future Extensions
 
 To keep what is shipped strictly separate from what is planned:
 
-### 1. What Works Today in `v2.2.0-rc.2`
+### 1. What Works Today in `v2.2.0-rc.3`
 
 - **Cross-chat continuity & strict guardrails (built on RC6):** Search active and archived cards, read compact briefs, active decisions, constraints, and unread inbox notes; capture parked ideas (`--idea`) or future to-dos (`--todo`) with revisit keywords (`--when`); run in `solo`, `shared`, or `roles` mode with optimistic concurrency (`--expect-version`) and reversible migration drills.
 - **Opt-in unified workspace knowledge (`tools/setup.py`, `kb_sync.py`, `kb_lint.py`, `kb_canonical.py`):** Off by default with plain-language interactive explanations of enabling vs. disabling and `cards` vs. `extended`. Enabling initializes a starter short-page + archive scaffold without overwriting existing notes and appends a deduplicated knowledge pointer to `AGENTS.md`. Sync updates only managed blocks, follows moved managed cards, reminds you to check backlinked short pages, supports canonical entity aliases, provides read-only graph/link checks (`context.py lint`, writing catalogs only on explicit `--write`), and bundles wrap-up into `context.py sync --lint --note`.
 - **Anti-overwrite, safety & stale-intent boundaries (`tools/context.py`, `kb_safety.py`, `tm.py stale`):** `context.py add --append` preserves coexisting valid facts on the same topic and warns on accidental overwrite; `collect --baseline` / `--active-only` / `--since` and `queue --limit` keep legacy migrations calm; `<private>` filtering fails closed on unclosed tags; archived/raw excerpts use dynamic escape-proof untrusted fences; `tm.py stale` surfaces silent active/waiting tasks for explicit user review without auto-closing anything.
-- **Read-only task ↔ raw provenance & unified JSONL (`tools/raw_ref.py`, `tm.py trace`, `adapters/export_openmausbot.py`):** Stores raw conversation exports in `.gitignore`-isolated local `raw/` using a 9-field unified JSONL schema. `tm.py brief` shows compact raw-anchor counts; `tm.py trace <ID|--ref>` reads the hit message plus 2 preceding and 2 following messages in the same thread by default (up to 5 messages, expandable to `--context 20`), wrapped in an untrusted fence with omitted-message hints. Ships with a verified read-only OpenMausBot exporter supporting `--dry-run`, secret/private filtering, and cursor idempotency.
+- **Read-only task ↔ raw provenance & unified JSONL (`tools/raw_ref.py`, `tm.py trace`, `adapters/export_openmausbot.py`):** Stores raw conversation exports under `raw/` (plain-text sanitized JSONL that can be tracked in your own private Git repo) using a 9-field unified JSONL schema. `tm.py brief` shows compact raw-anchor counts; `tm.py trace <ID|--ref>` reads the hit message plus 2 preceding and 2 following messages in the same thread by default (up to 5 messages, expandable to `--context 20`), wrapped in an untrusted fence with omitted-message hints. Ships with a verified read-only OpenMausBot exporter supporting `--dry-run`, secret/private filtering, and cursor idempotency.
 - **Setup & localization upgrades:** `setup.py` adds `--baseline-existing`, `--raw-source` / `--raw-exclude`, `--review-cadence`, and optional `--obsidian` (incremental `.obsidian/graph.json` merge preserving existing `colorGroups`, never touching community plugins); `kb_locale.py` localizes new v2.2 prompts and reports; `tm.py --version` dynamically reads `VERSION`, and template-remote protection guards both `agent-work` and `ContextSeed`.
 
 ### 2. Still Planned for Follow-Up `v2.2` Releases (Not Yet in This Preview)
@@ -77,7 +77,7 @@ To keep what is shipped strictly separate from what is planned:
 - **Optional MCP bridge for web/mobile chat clients:** Connecting assistants that cannot directly touch local folders (such as web-only chat interfaces) via an optional MCP server remains an upcoming extension, not a core dependency.
 - **Complete localization of legacy RC6 CLI prompts:** New `v2.2` modules read from `kb_locale.py`, while some inherited RC6 CLI strings still contain Chinese text and will be migrated incrementally alongside further solo-user UX polish.
 
-### 3. Optional Plugins & Long-Term Vision (Not Bundled in `v2.2.0-rc.2`)
+### 3. Optional Plugins & Long-Term Vision (Not Bundled in `v2.2.0-rc.3`)
 
 ![Pixel office prototype with four roles working, two waiting, and one awaiting handoff](docs/images/office.png)
 
@@ -92,7 +92,7 @@ To keep what is shipped strictly separate from what is planned:
 ## Layout, Privacy & Boundaries
 
 - **Files on disk:** Start at `INDEX.md`. Readable Markdown task cards live in `tasks/<domain>/active/` (active, waiting, parked), `archive/`, and `inbox/`. Optional role manuals live in `agents/`, large reports in `artifacts/`, format examples in `templates/`, and optional raw-export scripts in `adapters/`. Opt-in unified knowledge lives under `knowledge/` (short pages + archives + `.agent-work/history.json`), and local raw conversation logs live under `raw/`.
-- **Ignored by default & zero hidden network calls:** `.gitignore` ignores `knowledge/`, `**/.agent-work/`, `/raw/`, and `.obsidian/` by default. Built-in scripts make no external LLM requests and do not phone home; data handling depends on the AI assistant environment you choose.
+- **Ignored by default & zero hidden network calls:** `.gitignore` ignores `knowledge/`, `**/.agent-work/`, and `.obsidian/` by default; sanitized plain-text logs under `raw/` are not ignored so they can travel with your private Git repository. Built-in scripts make no external LLM requests and do not phone home; data handling depends on the AI assistant environment you choose.
 - **Detaching from the template & private sync:** If you used `git clone` instead of downloading a release ZIP, confirm your first-time choices and add `--detach-origin` to your setup command. Before enabling Git sync, verify that both pull and push targets point strictly to your own private repository.
 - **Privacy & backups:** Task cards, knowledge notes, raw archives, and Git history may hold personal information, and `.gitignore` is not encryption. Never store passwords, tokens, private keys, cookies, API keys, or ID numbers in cards, knowledge files, or logs. Back up your workspace independently.
 - **Legacy branch:** The earlier generation remains on branch `v1`. Never unpack or copy new scripts over a live legacy library—read [Testing & Checks](TESTING.md) and rehearse on a copy first.

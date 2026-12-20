@@ -77,3 +77,28 @@
 4. **真实反馈进回归测试与人工盲测（`tests/`）**
    - 补齐非 TTY 拦截、独立 `--raw`、`--show`、TTY 双核心问答与 `SETUP.md` 契约自动化测试（总计 205 项通过），并在 `tests/real_scenarios.md` 新增第 7 条人工盲测场景。同时修补 `SETUP.md` 第 4 条补齐 `ContextSeed` 模板拦截说明。
 
+---
+
+## v2.2.0-rc.3 · 2026-12-21（三档跨项目接入范围、受管短指针块与 `raw/` 可进私有 Git）
+
+本版针对按项目分文件夹工作的 AI 客户端（Codex、Claude Code、Antigravity、Cursor 等）实测暴露的核心盲区进行改造：过去只在 ContextSeed 自身目录放置 `AGENTS.md`，用户切到其他业务代码仓库后 AI 就完全看不到 ContextSeed。同时放开清洗后纯文本 `raw/` 的 Git 排除限制，使其可随私有仓库跨设备同步。
+
+### 为什么做这些改动（设计原因）
+
+1. **三档接入范围，在首轮安装说明后果再由用户自选（`SETUP.md`、`tools/setup.py`、`tools/kb_locale.py`）**
+   - *背景与原因*：多 Bot 共用工作目录的用户只需要留在当前目录；但 Codex / Claude Code / Antigravity 用户日常在各自的项目文件夹里干活，如果不把调用入口写到指定项目或客户端全局规则里，跨项目对话根本无法感知 ContextSeed。
+   - *本版实现*：首轮安装硬停闸升级为 3 项核心必问（`ask_before_setup: ["knowledge", "raw", "entry_scope"]`）：**仅当前目录**、**仅指定项目**、**全局生效**；明确告知不写外部规则则只在 ContextSeed 目录内生效；并由用户的 AI 现场核实本机客户端实际读取的规则路径、报给用户确认后再接入，同时补充多人/公开 Git 仓防推本机路径和跨目录沙盒放行提醒。
+
+2. **写入 3 行受管短指针块而非拷贝整份 `AGENTS.md`（`tools/setup.py`）**
+   - *背景与原因*：如果把整份 `AGENTS.md` 拷进用户全局配置，升级时会漂移、无关项目白耗上下文，还可能误覆写用户原有全局规则。
+   - *本版实现*：新增独立 `--attach-entry <PATH>` 与 `--remove-entry <PATH>`，用 `<!-- contextseed:entry:start -->` / `end` 包裹 3 行短指针块，原子写入、幂等更新与精准卸载，保留块外内容、BOM、换行符与权限；对符号链接、自引用本库入口以及半闭合/重复标记一律 fail-closed 拒写（退出码 2）。
+
+3. **清洗后的纯文本 `raw/` 不再被 `.gitignore` 默认排除（`.gitignore`、`tools/setup.py`、`SETUP.md`、`adapters/README.md`、`README*.md`）**
+   - *背景与原因*：经过凭据与 `<private>` 清洗后的 JSONL 原文属于轻量化纯文本，并不占空间也没有 Git 兼容问题；强行排除反而让多设备私有 Git 同步多出一套额外的目录搬运步骤。
+   - *本版实现*：`.gitignore` 与 `setup.py` 不再强制忽略 `/raw/`（仅保留锁文件与知识库/Obsidian 忽略项），同时在文档中明确提醒启用 Git 同步前确认远端为私有仓库，且写入前必须完成凭据与 `<private>` 过滤。
+
+4. **跨业务 Git 仓库隔离回归与远景补齐（`tests/`、`README*.md`）**
+   - 新增 **213 项**自动化回归（覆盖受管指针块幂等/安全边界、在无关业务 Git 仓目录内跨目录调用 `tm.py` 与 `context.py` 零污染业务仓、`raw/` 不被默认排除），并在 `tests/real_scenarios.md` 追加第 8 条跨项目人工盲测。
+   - 中英文 README 第 3 节「远景探索」补入「团队多人协作进度追踪」未来构想（明确标注未实现）。
+
+

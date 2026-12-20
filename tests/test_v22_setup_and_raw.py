@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -97,7 +98,7 @@ class SetupExtensions(WorkspaceTest):
         show = json.loads(self.run_cli("setup.py", "--show").stdout)
         self.assertEqual(self.snapshot(), before)
         self.assertFalse(show["configured"])
-        self.assertEqual(show["ask_before_setup"], ["knowledge", "raw"])
+        self.assertEqual(show["ask_before_setup"], ["knowledge", "raw", "entry_scope"])
         self.assertEqual(show["raw"], "off")
         result = self.setup_cli("--knowledge", "off", "--raw", "on")
         self.assertNotIn("如果还没问过用户", result.stdout)
@@ -111,7 +112,7 @@ class SetupExtensions(WorkspaceTest):
         self.setup_cli("--knowledge", "off", "--raw", "on")
         cursor = self.root / "raw/cursors.json"
         self.assertEqual(json.loads(cursor.read_bytes()), {"format": 1, "sources": {}})
-        self.assertIn("/raw/", (self.root / ".gitignore").read_text().splitlines())
+        self.assertNotIn("/raw/", (self.root / ".gitignore").read_text().splitlines())
         self.assertFalse(self.kb.exists())
         cursor.write_text('{"format":1,"sources":{"example":{}}}', encoding="utf-8")
         before = cursor.read_bytes()
@@ -177,7 +178,7 @@ class SetupExtensions(WorkspaceTest):
         self.assertEqual(cfg["raw"], "on")
         self.assertEqual(show["raw"], "on")
         self.assertEqual(json.loads(cursor.read_bytes()), {"format": 1, "sources": {}})
-        self.assertIn("/raw/", (self.root / ".gitignore").read_text().splitlines())
+        self.assertNotIn("/raw/", (self.root / ".gitignore").read_text().splitlines())
         options = json.loads(graph.read_bytes())
         self.assertTrue(options["hideUnresolved"])
         for name in ("档案/", "Archive/", "AGENTS", "目录", "Index", "更新记录", "Changelog", "待定", "Pending"):
@@ -214,16 +215,198 @@ class SetupExtensions(WorkspaceTest):
         self.new_card("old")
         master, slave = pty.openpty()
         try:
-            os.write(master, b"\n\n2\n1\n\n\n")
+            os.write(master, b"\n\n2\n1\n\n\n\n")
             result = self.run_cli("setup.py", "--lang", "English", stdin=slave)
         finally:
             os.close(master)
             os.close(slave)
         for phrase in ("Language for replies", "Default local author", "maintain a long-term knowledge base",
                        "Choose 1, 2 or 3", "Raw archive [", "nine-field JSONL schema",
-                       "Baseline existing task cards", "First task title"):
+                       "Entry scope", "Baseline existing task cards", "First task title"):
             self.assertIn(phrase, result.stdout)
         self.assertIn("新增候选 0", self.run_cli("context.py", "collect").stdout)
+
+
+class ExternalEntry(WorkspaceTest):
+    START = b"<!-- contextseed:entry:start -->"
+    END = b"<!-- contextseed:entry:end -->"
+
+    def test_append_update_and_remove_preserve_original_bytes(self):
+        target = self.write("project/AGENTS.md", "")
+        for original in (b"rules\r\n\r\nother\r\n", b"rules\r\nlast line",
+                         b"first line", b"\xef\xbb\xbf", b""):
+            with self.subTest(original=original):
+                target.write_bytes(original)
+                self.run_cli("setup.py", "--attach-entry", str(target))
+                attached = target.read_bytes()
+                self.assertTrue(attached.startswith(original))
+                self.assertEqual(attached.count(self.START), 1)
+                self.assertIn("涉及跨对话任务".encode(), attached)
+                self.assertIn((self.root.resolve() / "AGENTS.md").as_posix().encode(), attached)
+                self.assertIn(b"/tools/tm.py", attached)
+                self.assertIn(b"/tools/context.py", attached)
+                before = self.snapshot()
+                self.run_cli("setup.py", "--attach-entry", str(target))
+                self.assertEqual(self.snapshot(), before)
+                self.run_cli("setup.py", "--remove-entry", str(target))
+                self.assertEqual(target.read_bytes(), original)
+                before = self.snapshot()
+                result = self.run_cli("setup.py", "--remove-entry", str(target))
+                self.assertIn("未发现受管标记块", result.stdout)
+                self.assertEqual(self.snapshot(), before)
+        self.assertFalse((self.root / ".tm-local.json").exists())
+
+    def test_update_after_move_and_language_change_keeps_both_sides(self):
+        prefix = b"# User rules\r\n\r\n"
+        suffix = b"\r\n# More user rules\nno final newline"
+        target = self.write("project/AGENTS.md", prefix.decode())
+        self.run_cli("setup.py", "--attach-entry", str(target))
+        old = target.read_bytes()
+        target.write_bytes(old + suffix)
+        moved = self.root / "moved sample"
+        moved.mkdir()
+        self.run_cli("setup.py", "--attach-entry", str(target), "--lang", "English",
+                     env=dict(self.env, TM_ROOT=str(moved)))
+        updated = target.read_bytes()
+        self.assertTrue(updated.startswith(prefix + self.START + b"\r\n"))
+        self.assertTrue(updated.endswith(self.END + b"\r\n" + suffix))
+        self.assertIn(b"For cross-chat tasks, lasting preferences", updated)
+        self.assertIn(f'python3 "{moved.resolve().as_posix()}/tools/tm.py"'.encode(), updated)
+        self.assertNotEqual(updated, old + suffix)
+        self.assertEqual(updated.count(self.START), 1)
+        self.run_cli("setup.py", "--remove-entry", str(target))
+        self.assertEqual(target.read_bytes(), prefix + suffix)
+
+    def test_missing_files_and_repeatable_targets(self):
+        folder = self.root / "client"
+        folder.mkdir()
+        files = [str(folder / name) for name in ("AGENTS.md", "CLAUDE.md")]
+        missing = str(folder / "missing" / "GEMINI.md")
+        before = self.snapshot()
+        self.run_cli("setup.py", "--remove-entry", missing)
+        self.run_cli("setup.py", "--attach-entry", missing, code=2)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse(Path(missing).parent.exists())
+        self.run_cli("setup.py", "--attach-entry", files[0], "--attach-entry", files[1],
+                     "--attach-entry", files[0], "--lang", "English")
+        for value in files:
+            self.assertEqual(Path(value).read_bytes().count(self.START), 1)
+        self.run_cli("setup.py", "--remove-entry", files[0], "--remove-entry", files[1])
+        for value in files:
+            self.assertEqual(Path(value).read_bytes(), b"")
+
+    def test_rejects_incomplete_duplicate_or_misplaced_markers_as_a_batch(self):
+        good = self.write("good.md", "Original rule\n")
+        bad = self.write("bad.md", "")
+        start, end = self.START + b"\n", self.END + b"\n"
+        for content in (start, end, start + start + end, start + end + end,
+                        end + start, b"inline " + start + end):
+            bad.write_bytes(content)
+            before = self.snapshot()
+            for operation in ("--attach-entry", "--remove-entry"):
+                with self.subTest(content=content, operation=operation):
+                    self.run_cli("setup.py", operation, str(good), operation, str(bad), code=2)
+                    self.assertEqual(self.snapshot(), before)
+
+    def test_rejects_self_targets_and_unrelated_options(self):
+        target = self.write("project/note.md", "Original rule\n")
+        for name in ("CLAUDE.md", "GEMINI.md"):
+            self.write(name, "Original root rule\n")
+        before = self.snapshot()
+        for operation in ("--attach-entry", "--remove-entry"):
+            for name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):
+                with self.subTest(operation=operation, name=name):
+                    self.run_cli("setup.py", operation, str(target.parent / ".." / name), code=2)
+                    self.assertEqual(self.snapshot(), before)
+        for conflicting in (("--remove-entry", str(target)), ("--yes",),
+                            ("--first-domain", "misc"), ("--first-slug", "first-task"),
+                            ("--first-next", "梳理第一步"), ("--role", "daily"), ("--show",),
+                            ("--knowledge", "off"), ("--raw", "off"), ("--clean-demo",)):
+            with self.subTest(conflicting=conflicting):
+                self.run_cli("setup.py", "--attach-entry", str(target), *conflicting, code=2)
+                self.assertEqual(self.snapshot(), before)
+
+    def test_rejects_file_and_ancestor_symlinks_including_dangling_targets(self):
+        target = self.write("real/rules.md", "Original rule\n")
+        link = self.root / "file-link.md"
+        dangling = self.root / "dangling.md"
+        linked_parent = self.root / "directory-link"
+        try:
+            link.symlink_to(target)
+            dangling.symlink_to(self.root / "absent.md")
+            linked_parent.symlink_to(target.parent, target_is_directory=True)
+        except (NotImplementedError, OSError):
+            self.skipTest("symlinks unavailable")
+        before = self.snapshot()
+        for operation in ("--attach-entry", "--remove-entry"):
+            for path in (link, dangling, linked_parent / target.name, linked_parent / "new.md",
+                         linked_parent / ".." / "new.md"):
+                with self.subTest(operation=operation, path=path):
+                    self.run_cli("setup.py", operation, str(path), code=2)
+                    self.assertEqual(self.snapshot(), before)
+        self.assertFalse((self.root / "absent.md").exists())
+
+    def test_absolute_cli_paths_keep_an_unrelated_git_project_untouched(self):
+        library = self.root / "ContextSeed sample"
+        business = self.root / "unrelated project"
+        business.mkdir()
+        shutil.copytree(BASE / "tools", library / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+        (library / "AGENTS.md").write_text("# 示例库入口\n\n" + LANGUAGE_LINE + "\n", encoding="utf-8")
+        entry = self.write("unrelated project/AGENTS.md", "# Business rules\r\n")
+        self.write("unrelated project/asset.txt", "Synthetic project asset\n")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("TM_", "GIT_"))}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+                   GIT_AUTHOR_NAME="Example", GIT_AUTHOR_EMAIL="example@example.invalid",
+                   GIT_COMMITTER_NAME="Example", GIT_COMMITTER_EMAIL="example@example.invalid")
+
+        def run(cwd, *command):
+            result = subprocess.run(command, cwd=cwd, env=env, capture_output=True,
+                                    encoding="utf-8", timeout=15)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return result.stdout
+
+        for repo in (library, business):
+            run(repo, "git", "init", "-q")
+            run(repo, "git", "add", "--all")
+            run(repo, "git", "commit", "-qm", "Initial synthetic files")
+
+        def git_state(repo):
+            return (run(repo, "git", "rev-parse", "HEAD"),
+                    run(repo, "git", "status", "--porcelain=v1", "--untracked-files=all"))
+
+        def business_files():
+            return {p.relative_to(business): p.read_bytes() for p in business.rglob("*")
+                    if p.is_file() and ".git" not in p.relative_to(business).parts}
+
+        def cli(script, *args):
+            return run(business, sys.executable, "-B", "-I", str(library / "tools" / script), *args)
+
+        original_git, original_files = git_state(business), business_files()
+        self.assertEqual(original_git[1], "")
+        cli("setup.py", "--yes", "--knowledge", "cards", "--raw", "off")
+        self.assertEqual((git_state(business), business_files()), (original_git, original_files))
+        cli("setup.py", "--attach-entry", str(entry))
+        self.assertIn(f'python3 "{library.resolve().as_posix()}/tools/tm.py"'.encode(), entry.read_bytes())
+        attached_git, attached_files = git_state(business), business_files()
+        library_head = git_state(library)[0]
+
+        card = "sample-20261220-cross-project"
+        title = "跨项目合成任务"
+        cli("tm.py", "new", "--id", card, "--title", title, "--next", "核对合成任务", "--as", "示例执行员")
+        self.assertIn(title, cli("tm.py", "brief", card))
+        self.assertIn(card, cli("tm.py", "find", title))
+        cli("tm.py", "check", "--strict")
+        self.assertIn("新增候选 1", cli("context.py", "collect"))
+        cli("context.py", "add", "合成接入偏好", "这是一条隔离测试记录。", "--kind", "confirmed",
+            "--source", card, "--confirmation", "合成记录确认")
+        self.assertIn("这是一条隔离测试记录。", cli("context.py", "read", "合成接入偏好"))
+
+        self.assertEqual((git_state(business), business_files()), (attached_git, attached_files))
+        self.assertNotEqual(git_state(library)[0], library_head)
+        self.assertTrue((library / "tasks/sample/active" / f"{card}.md").is_file())
+        self.assertTrue((library / "knowledge/.agent-work/history.json").is_file())
+        cli("setup.py", "--remove-entry", str(entry))
+        self.assertEqual((git_state(business), business_files()), (original_git, original_files))
 
 
 class RawTrace(WorkspaceTest):

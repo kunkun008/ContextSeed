@@ -1,6 +1,6 @@
 # External Raw-Archive Adapters (`adapters/`)
 
-ContextSeed keeps the core workspace decoupled from any specific AI client. Raw conversation logs stay under local `raw/` (ignored by `.gitignore` by default) in a unified, append-friendly JSONL format so `tools/tm.py trace` can read provenance across tools without locking you into one vendor.
+ContextSeed keeps the core workspace decoupled from any specific AI client. Cleaned raw conversation logs stay under `raw/` in a unified, append-friendly plain-text JSONL format so `tools/tm.py trace` can read provenance across tools without locking you into one vendor, and they can be tracked in your own private Git repository once credentials and `<private>` content are filtered out.
 
 ## Unified JSONL Schema (9 fields)
 

@@ -4,13 +4,13 @@
 
 让未来的 AI 理解过去的你，也让未来的你看见自己是如何成为今天的自己。
 
-[English](README.en.md) · [第一次使用](SETUP.md) · [操作手册](GUIDE.md) · [验收与测试](TESTING.md) · [版本记录](CHANGELOG.md) · [下载 v2.2.0-rc.2](https://github.com/kunkun008/ContextSeed/releases/download/v2.2.0-rc.2/ContextSeed-v2.2.0-rc.2.zip)
+[English](README.en.md) · [第一次使用](SETUP.md) · [操作手册](GUIDE.md) · [验收与测试](TESTING.md) · [版本记录](CHANGELOG.md) · [下载 v2.2.0-rc.3](https://github.com/kunkun008/ContextSeed/releases/download/v2.2.0-rc.3/ContextSeed-v2.2.0-rc.3.zip)
 
 > 原开发代号为 `agent-work`（早期 `v2.1.0-rc.5`、`v2.1.0-rc.6` 压缩包保留原名，从 `v2.2.0-rc.1` 起统一使用 `ContextSeed` 命名）。请单独解压到空文件夹使用；切勿将个人真实工作目录关联到本公开模板仓库。
 
 ContextSeed 用本地可读的 Markdown、结构化历史与纯 Python 标准库工具，把散落在不同 AI 工具和对话里的**决定、依据、进度与长期认知**沉淀在你的电脑里。无论你今天用 Claude Code、Codex、Cursor，还是明天换成新的个人助手，只要把同一个本地文件夹交给它，它就能按需查阅、接着往下做。日常你照常说话，查记录与维护结构交给助手。
 
-- **当前发布状态**：**`v2.2.0-rc.2`（v2.2 预览版）已发布**。单机运行只需 Python 3.11+ 标准库，无需数据库、向量库、云端账号、Git 或常驻服务。MIT 许可。
+- **当前发布状态**：**`v2.2.0-rc.3`（v2.2 预览版）已发布**。单机运行只需 Python 3.11+ 标准库，无需数据库、向量库、云端账号、Git 或常驻服务。MIT 许可。
 - **本版核心进展**：将统一工作区知识库（短页给人类与 Obsidian 读、档案由受管块维护，安装时默认关闭、按需开启）、反注入/隐私闭环防护、静默项目轻量复核（`tm.py stale`）以及任务卡 ↔ 原文层只读溯源（`tm.py trace` + 统一 9 字段 JSONL）整合进同一套零依赖脚本。
 
 ---
@@ -39,17 +39,17 @@ ContextSeed 用本地可读的 Markdown、结构化历史与纯 Python 标准库
 
 ![广播剧笔记示意，最后一幕关联试读记录、人物动机和声音设计](docs/images/obsidian.png)
 
-*Obsidian 知识库阅读示意，采用虚构条目绘制，非应用截图。在 `v2.2.0-rc.2` 中，可在 `setup.py` 选择开启统一工作区 `knowledge/` 起手骨架（短页 + `档案/`）与可选 `.obsidian/graph.json` 增量配色配置，并用 `context.py sync --lint --note` 完成受管档案同步与图谱体检。[关系图谱](https://help.obsidian.md/plugins/graph)由 Obsidian 根据笔记链接展示，图中关联为手工示例。*
+*Obsidian 知识库阅读示意，采用虚构条目绘制，非应用截图。在 `v2.2.0-rc.3` 中，可在 `setup.py` 选择开启统一工作区 `knowledge/` 起手骨架（短页 + `档案/`）与可选 `.obsidian/graph.json` 增量配色配置，并用 `context.py sync --lint --note` 完成受管档案同步与图谱体检。[关系图谱](https://help.obsidian.md/plugins/graph)由 Obsidian 根据笔记链接展示，图中关联为手工示例。*
 
 ---
 
 ## 第一次试用：无需记命令，直接和你的助手说话
 
-1. 从 Releases 下载 [v2.2.0-rc.2 安装包](https://github.com/kunkun008/ContextSeed/releases/download/v2.2.0-rc.2/ContextSeed-v2.2.0-rc.2.zip)，解压到一个**新的空文件夹**。
+1. 从 Releases 下载 [v2.2.0-rc.3 安装包](https://github.com/kunkun008/ContextSeed/releases/download/v2.2.0-rc.3/ContextSeed-v2.2.0-rc.3.zip)，解压到一个**新的空文件夹**。
 2. 确保本机有 **Python 3.11+**，用支持读写本地文件和运行命令的助手打开这个文件夹（纯网页版聊天框无法直接读写本机目录）。
-3. 可以直接说「帮我安装这个项目」。首次安装时，助手会先请你选择是否开启长期知识库和原文层。其余配置可以挑想改的项。也可以在首条消息里直接给出两项选择：
+3. 可以直接说「帮我安装这个项目」。首次安装时，助手会先确认长期知识库、原文层和接入范围（仅当前目录 / 仅指定项目 / 全局生效）。其余配置可以按需自选，也可以在首条消息里给出三项选择：
 
-> 读 AGENTS.md 和 SETUP.md，确认这是新解压的示例副本。只在本机使用，多个对话共用任务，先不开启长期知识库和原文层，清掉未改动的示例，不要联网同步。帮我记一个灵感「故事最后一幕只留下电台声」，先不执行。告诉我存在哪里。
+> 读 AGENTS.md 和 SETUP.md，确认这是新解压的示例副本。只在 ContextSeed 当前目录使用，多个对话共用任务，先不开启长期知识库和原文层，清掉未改动的示例，不要联网同步。帮我记一个灵感「故事最后一幕只留下电台声」，先不执行。告诉我存在哪里。
 
 4. 再开一个全新的对话，指向同一个文件夹，问它：
 
@@ -59,31 +59,32 @@ ContextSeed 用本地可读的 Markdown、结构化历史与纯 Python 标准库
 
 ---
 
-## 边界清晰：v2.2.0-rc.2 已实现 vs v2.2 后续打磨 vs 远景扩展
+## 边界清晰：v2.2.0-rc.3 已实现 vs v2.2 后续打磨 vs 远景扩展
 
 为了不把未来构想写成已上线功能，这里明确拆开三个阶段：
 
-### 1. 当前版本 `v2.2.0-rc.2` 已经能做什么
+### 1. 当前版本 `v2.2.0-rc.3` 已经能做什么
 
 - **跨对话接着做与防误动核心（继承并加固自 RC6）**：检索活跃与归档任务，读取简报、当前有效决定、限制和未读留言；一句话记为搁置灵感（`--idea`）或以后待办（`--todo`）并附重看条件（`--when`）；支持 `solo` / `shared` / `roles` 三种协作模式，版本过期拒绝静默覆盖；提供隔离副本迁移与恢复演练。
 - **可自由开关的统一工作区知识库（`tools/setup.py`、`tools/kb_sync.py`、`tools/kb_lint.py`、`tools/kb_canonical.py`）**：默认关闭，安装时白话说明开启/关闭影响及模式差异；开启后自动生成「主题短页 + 档案」起手骨架且绝不覆盖已有手写笔记，并向 `AGENTS.md` 去重追加知识库入口；同步引擎只改受管块、跟随移动后的受管卡、提示关联短页核对；提供规范名与别名注册表、只读链接/孤页体检 `context.py lint`（仅显式 `--write` 重建目录）与 `context.py sync --lint --note` 一站式收尾。
 - **防覆盖与反失真边界（`tools/context.py`、`tools/kb_safety.py`、`tools/tm.py stale`）**：同主题多条有效事实支持 `add --append`，覆盖当前定稿时给出明确提示；老库启用知识库支持 `collect --baseline` / `--active-only` / `--since` 与 `queue --limit`；`<private>` 严格闭环过滤（未闭合拒导入），外部摘录与原文回查统一包入动态防逃逸围栏；`tm.py stale` 轻扫长期静默或关联卡已结案的活跃/等待任务，默认少量提示交由本人决定，不自动判放弃。
-- **任务卡 ↔ 原文层只读溯源与统一 JSONL（`tools/raw_ref.py`、`tools/tm.py trace`、`adapters/export_openmausbot.py`）**：支持在受 `.gitignore` 严格隔离的本地 `raw/` 目录存放 9 字段统一 JSONL 原文；`tm.py brief` 紧凑显示原文引用数，`tm.py trace <ID|--ref>` 只读回查命中消息及同线程前后各 2 条（默认最多 5 条，可按需扩至 `--context 20`）并统一加不可信围栏；随包附带已实测的只读 OpenMausBot 外挂导出脚本（支持 `--dry-run`、隐私/凭据过滤与游标幂等）。
+- **任务卡 ↔ 原文层只读溯源与统一 JSONL（`tools/raw_ref.py`、`tools/tm.py trace`、`adapters/export_openmausbot.py`）**：支持在统一 `raw/` 目录（清洗去密后的纯文本 JSONL 允许随私有 Git 仓库同步）存放 9 字段统一 JSONL 原文；`tm.py brief` 紧凑显示原文引用数，`tm.py trace <ID|--ref>` 只读回查命中消息及同线程前后各 2 条（默认最多 5 条，可按需扩至 `--context 20`）并统一加不可信围栏；随包附带已实测的只读 OpenMausBot 外挂导出脚本（支持 `--dry-run`、隐私/凭据过滤与游标幂等）。
 - **配置与双语基础**：`setup.py` 新增 `--raw-source` / `--raw-exclude`、`--review-cadence`、`--obsidian`（增量合并 `.obsidian/graph.json`，保留已有配色、不碰社区插件）；`kb_locale.py` 为 v2.2 新增交互、体检与静默复核提供中英双语支撑；`tm.py --version` 动态读取 `VERSION`，模板仓防误推同时拦截 `agent-work` 与 `ContextSeed`。
 
 ### 2. `v2.2` 后续小版本计划补齐的内容（尚未在本预览版中完成）
 
 - **更多 AI 客户端原文导出适配器**：本版仅包含并实测了 OpenMausBot 适配器；Claude Code、Codex、Cursor、Gemini、ChatGPT 导出包的原生格式适配器将在逐一实测真实导出结构后再补入 `adapters/`。
 - **面向纯网页端/移动端的 MCP 连接桥**：探索用可选 MCP Server 连接无法直接读写本地目录的网页版/移动端助手（如 Gemini App、ChatGPT 网页版等），作为独立可选扩展而非核心强制依赖。
-- **旧版核心命令的完整多语言覆盖与单人无感打磨**：`v2.2.0-rc.2` 已将新模块接入 `kb_locale.py`，但部分继承自 RC6 的旧 CLI 提示字符串仍含中文；后续继续清理并针对普通单人用户做渐进式披露打磨。
+- **旧版核心命令的完整多语言覆盖与单人无感打磨**：`v2.2.0-rc.3` 已将新模块接入 `kb_locale.py`，但部分继承自 RC6 的旧 CLI 提示字符串仍含中文；后续继续清理并针对普通单人用户做渐进式披露打磨。
 
-### 3. 可选插件与更远的探索（均未包含在 `v2.2.0-rc.2` 中）
+### 3. 可选插件与更远的探索（均未包含在 `v2.2.0-rc.3` 中）
 
 ![任务工厂当前像素办公室原型，四个岗位进行中、两个等反馈、一个待接手](docs/images/office.png)
 
 *任务工厂 · 当前 Pixel Agents 风格只读看板原型静态图，使用虚构任务渲染。角色位置仅反映卡片状态，不代表助手实时在线；本安装包不含此看板。*
 
 - **只读可视化看板**：读取本地任务卡展示“谁在等谁、哪件事待拍板”，关掉看板不影响原有工作流。
+- **团队多人协作进度追踪**：未来探索在小团队中用跨软件的任务记录、Git 版本控制和显式署名协作追踪进度。这项构想尚未实现。
 - **可选语义检索与外部线索源**：当记录增长到关键词开始漏召回时再叠加语义检索；接入外部资讯源后，可对照搁置卡的重看条件适时提醒旧点子，但仍由本人决定是否重启。
 - **多端与穿戴设备入口**：未来在手机或智能眼镜交谈中按需提示旧观点、事后比对新旧思维变化——设备只是入口，核心仍是今天积累的本地上下文。
 
@@ -92,7 +93,7 @@ ContextSeed 用本地可读的 Markdown、结构化历史与纯 Python 标准库
 ## 目录结构、数据安全与边界
 
 - **目录位置**：`INDEX.md` 为总索引；可读 Markdown 任务卡位于 `tasks/<领域>/active/`（含进行中、等待与搁置）、`archive/` 与 `inbox/`；`agents/` 放可选岗位手册，`artifacts/` 放长报告与产物，`templates/` 供参考格式，`adapters/` 放可选外挂导出适配器；开启知识库后默认位于 `knowledge/`（短页 + `档案/` + `.agent-work/history.json`）；本地原文层位于 `raw/`。
-- **默认忽略与零远端调用**：`.gitignore` 默认忽略 `knowledge/`、`**/.agent-work/`、`/raw/` 与 `.obsidian/`。仓库内置脚本不请求任何大模型 API，也不主动联网；数据流向取决于你所选用的 AI 助手自身环境。
+- **默认忽略与零远端调用**：`.gitignore` 默认忽略 `knowledge/`、`**/.agent-work/` 与 `.obsidian/`；清洗后的纯文本 `raw/` 不再默认排除，可随私有 Git 仓库同步。仓库内置脚本不请求任何大模型 API，也不主动联网；数据流向取决于你所选用的 AI 助手自身环境。
 - **脱离模板与私有同步**：如果你通过 `git clone` 而非解压压缩包获取本仓库，在确认首次安装选项后，初始化命令加 `--detach-origin` 切断模板远端；启用自动 Git 同步前，务必确认读写目标都是你自己的私有仓库。
 - **隐私与备份提醒**：任务卡、知识库、原文层和 Git 历史可能包含个人信息；`.gitignore` 不等同加密。严禁在任何任务卡、知识库或日志中写入密码、Token、私钥、Cookie、API Key 或证件号。另行做好全目录备份。
 - **旧版说明**：早期 `v1` 代码保留在 `v1` 分支；切勿把新版脚本直接覆盖到正在使用的旧工作库，先读 [验收与测试](TESTING.md) 在隔离副本演练。

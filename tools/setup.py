@@ -8,7 +8,9 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(os.environ.get("TM_ROOT", Path(__file__).resolve().parent.parent)).resolve()
@@ -46,15 +48,147 @@ def ask_knowledge(lang: str) -> str:
         print(kb_locale.t("setup_knowledge_invalid", lang))
 
 
-def ask_raw(lang: str) -> str:
+def ask_raw(lang: str, default: str = "off") -> str:
     print(kb_locale.t("setup_raw", lang))
     while True:
-        choice = input(kb_locale.t("setup_raw_choice", lang)).strip().lower()
-        if choice in ("", "n", "1"):
+        choice = input(kb_locale.t("setup_raw_choice", lang, default=default)).strip().lower()
+        if not choice:
+            return default
+        if choice in ("n", "1"):
             return "off"
         if choice in ("y", "2"):
             return "on"
         print(kb_locale.t("setup_raw_invalid", lang))
+
+
+ENTRY_START = b"<!-- contextseed:entry:start -->"
+ENTRY_END = b"<!-- contextseed:entry:end -->"
+ENTRY_SEPARATOR = b"<!-- contextseed:entry:added-newline -->"
+ENTRY_LINE_END = rb"\r\n|\n|\r"
+ENTRY_SCOPE_CHOICES = {"": "local", "1": "local", "2": "project", "3": "global"}
+
+
+def ask_entry_scope(lang: str) -> str:
+    while True:
+        choice = input(kb_locale.t("setup_scope_choice", lang)).strip()
+        if choice in ENTRY_SCOPE_CHOICES:
+            return ENTRY_SCOPE_CHOICES[choice]
+        print(kb_locale.t("setup_scope_invalid", lang))
+
+
+def entry_target(path: Path) -> Path:
+    # Check the supplied path before resolving it so links followed by ".." also fail.
+    if any(part.is_symlink() for part in (path, *path.parents)):
+        raise ValueError(f"入口文件及其上级目录不能使用符号链接：{path}")
+    target = path.resolve()
+    if target.parent == ROOT and target.name.casefold() in {"agents.md", "claude.md", "gemini.md"}:
+        raise ValueError(f"不能将本库的入口设为接入目标：{target}")
+    if target.exists() and not target.is_file():
+        raise ValueError(f"入口目标必须是普通文件：{target}")
+    return target
+
+
+def managed_entry_span(body: bytes) -> tuple[int, int] | None:
+    counts = body.count(ENTRY_START), body.count(ENTRY_END)
+    if counts == (0, 0):
+        return None
+    if counts == (1, 1):
+        start = re.search(rb"(?<![^\r\n])" + ENTRY_START + rb"(?=" + ENTRY_LINE_END + rb")", body)
+        end = re.search(rb"(?<![^\r\n])" + ENTRY_END + rb"(?=" + ENTRY_LINE_END + rb"|\Z)", body)
+        if start and end and start.end() < end.start():
+            return start.start(), end.end()
+    raise ValueError("入口文件的受管标记不完整、重复或位置无效。")
+
+
+def update_entry(body: bytes, pointer: bytes | None) -> tuple[bytes, bool]:
+    bom = b"\xef\xbb\xbf" if body.startswith(b"\xef\xbb\xbf") else b""
+    content = body[len(bom):]
+    span = managed_entry_span(content)
+    if span is None and pointer is None:
+        return body, False
+
+    if span is None:
+        newline_match = re.search(ENTRY_LINE_END, content)
+        newline = newline_match[0] if newline_match else b"\n"
+        # Record a line break added after an unterminated user line for exact uninstall.
+        added_separator = bool(content and not content.endswith((b"\r", b"\n")))
+        prefix = content + (newline if added_separator else b"")
+        suffix = newline
+    else:
+        start, end = span
+        newline = re.match(ENTRY_LINE_END, content[start + len(ENTRY_START):])[0]
+        prefix, suffix = content[:start], content[end:]
+        added_separator = ENTRY_SEPARATOR in content[start:end].splitlines()
+        if pointer is None:
+            suffix = re.sub(rb"^(?:" + ENTRY_LINE_END + rb")", b"", suffix, count=1)
+            if added_separator and (not suffix or suffix.startswith((b"\r", b"\n"))):
+                prefix = prefix.removesuffix(newline)
+            return bom + prefix + suffix, True
+
+    lines = [ENTRY_START, *pointer.splitlines()]
+    if added_separator:
+        lines.append(ENTRY_SEPARATOR)
+    lines.append(ENTRY_END)
+    return bom + prefix + newline.join(lines) + suffix, True
+
+
+def write_entry(path: Path, target: Path, before: bytes | None, after: bytes) -> None:
+    mode = stat.S_IMODE(target.stat().st_mode) if before is not None else None
+    fd, temp = tempfile.mkstemp(prefix=".contextseed-entry-", dir=target.parent)
+    temporary = Path(temp)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(after)
+            stream.flush()
+            if mode is not None:
+                temporary.chmod(mode)
+            os.fsync(stream.fileno())
+        if entry_target(path) != target or (target.read_bytes() if target.exists() else None) != before:
+            raise ValueError(f"入口文件在写入前已变动，请重新核对：{path}")
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def markdown_code(text: str) -> str:
+    longest_run = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * (longest_run + 1)
+    return f"{fence} {text} {fence}" if longest_run else f"{fence}{text}{fence}"
+
+
+def manage_entries(paths: list[str], attach: bool, lang: str) -> None:
+    pointer = None
+    if attach:
+        root = ROOT.as_posix()
+        if any(mark.decode() in root for mark in (ENTRY_START, ENTRY_END, ENTRY_SEPARATOR)) or set(root) & {"\r", "\n"}:
+            raise ValueError("库路径不能含换行或受管标记。")
+        quoted = re.sub(r'([\\$"`])', r'\\\1', root)
+        pointer = kb_locale.t("setup_external_entry", lang,
+                              root=markdown_code(root), entry=markdown_code(root + "/AGENTS.md"),
+                              task=markdown_code(f'python3 "{quoted}/tools/tm.py"'),
+                              context=markdown_code(f'python3 "{quoted}/tools/context.py"'),
+                              override=markdown_code(f'TM_ROOT="{quoted}"')).encode("utf-8")
+
+    changes = {}
+    for value in paths:
+        path = Path(value).expanduser().absolute()
+        target = entry_target(path)
+        if target in changes:
+            continue
+        if attach and not target.parent.is_dir():
+            raise ValueError(f"入口文件的上级目录不存在：{target.parent}")
+        before = target.read_bytes() if target.exists() else None
+        try:
+            after, found = update_entry(before or b"", pointer)
+        except ValueError as exc:
+            raise ValueError(f"{target}：{exc}") from exc
+        changes[target] = path, before, after, found
+
+    for target, (path, before, after, found) in changes.items():
+        if found and after != before:
+            write_entry(path, target, before, after)
+        result = "setup_entry_attached" if attach else "setup_entry_removed" if found else "setup_entry_missing"
+        print(kb_locale.t(result, lang, path=target))
 
 
 def mask_url(url: str) -> str:
@@ -184,7 +318,7 @@ def update_gitignore(kb_root):
     if path.is_symlink():
         tm.die(".gitignore 不能使用符号链接。", 2)
     original = path.read_bytes().decode("utf-8") if path.exists() else ""
-    patterns = ["/knowledge/.agent-work/writer.lock", "/raw/"]
+    patterns = ["/knowledge/.agent-work/writer.lock"]
     if kb_root is not None and kb_root.is_relative_to(ROOT):
         relative = kb_root.relative_to(ROOT) / ".agent-work/writer.lock"
         escaped = "".join("\\" + char if char in "[]*?\\ " else char
@@ -318,13 +452,16 @@ def main() -> None:
     ap.add_argument("--remote", help="配置私有 Git 远端地址")
     ap.add_argument("--detach-origin", action="store_true", help="移除公开模板 origin，切纯本机模式")
     ap.add_argument("--first-id")
-    ap.add_argument("--first-domain", default="misc")
-    ap.add_argument("--first-slug", default="first-task")
+    ap.add_argument("--first-domain")
+    ap.add_argument("--first-slug")
     ap.add_argument("--first-title", help="顺手建首卡的标题（建完自动清理内置示例）")
-    ap.add_argument("--first-next", default="梳理第一步")
+    ap.add_argument("--first-next")
     ap.add_argument("--first-light", action="store_true")
     ap.add_argument("--clean-demo", action="store_true")
     ap.add_argument("--role", help="拼装指定岗位（agents/<角色>/AGENT.md）")
+    entries = ap.add_mutually_exclusive_group()
+    entries.add_argument("--attach-entry", action="append", metavar="PATH", help="向指定规则文件追加或更新受管指针，可重复")
+    entries.add_argument("--remove-entry", action="append", metavar="PATH", help="从指定规则文件移除受管指针，可重复")
     ap.add_argument("--out", help="配合 --role：输出目录")
     ap.add_argument("--all-clients", action="store_true")
     ap.add_argument("--gemini-entry", choices=("short","full"), help="只在能读取 AGENTS.md 的客户端选 short")
@@ -334,6 +471,16 @@ def main() -> None:
         tm.die("--show 是独立的只读查询，请勿同时指定其他操作。",2)
     defaults = vars(ap.parse_args([]))
     options = {name for name, value in vars(args).items() if value != defaults[name]}
+    if args.attach_entry or args.remove_entry:
+        if options - {"attach_entry", "remove_entry", "lang"}:
+            ap.error("--attach-entry / --remove-entry 只能与 --lang 一起使用。")
+        lang = tm.one_line(args.lang or tm.settings().get("language", "简体中文"), "语言")
+        try:
+            manage_entries(args.attach_entry or args.remove_entry, bool(args.attach_entry), lang)
+        except (OSError, RuntimeError, ValueError) as exc:
+            tm.die(str(exc), 2)
+        return
+
     standalone_role = args.role and options <= {"role", "out", "all_clients", "yes"}
     if standalone_role:
         if not args.out:
@@ -356,7 +503,7 @@ def main() -> None:
     cfg = tm.settings()
     if args.show:
         summary = {k: cfg.get(k) for k in ("language", "default_actor", "mode", "knowledge", "kb_root")}
-        summary.update(configured=bool(cfg), ask_before_setup=[] if cfg else ["knowledge", "raw"],
+        summary.update(configured=bool(cfg), ask_before_setup=[] if cfg else ["knowledge", "raw", "entry_scope"],
                        raw=cfg.get("raw", "off"), exclusions=len(cfg.get("exclude", [])),
                        raw_sources=cfg.get("raw_sources", []), raw_exclude=cfg.get("raw_exclude", []),
                        review_cadence=cfg.get("review_cadence", "session"))
@@ -372,7 +519,11 @@ def main() -> None:
     actor = tm.one_line(args.actor or cfg.get("default_actor","助手"),"署名")
     knowledge = args.knowledge or cfg.get("knowledge")
     raw = args.raw if first_setup else args.raw or cfg.get("raw", "off")
-    first_title, first_domain, first_next = args.first_title, args.first_domain, args.first_next
+    first_title = args.first_title
+    first_domain = args.first_domain if args.first_domain is not None else "misc"
+    first_slug = args.first_slug if args.first_slug is not None else "first-task"
+    first_next = args.first_next if args.first_next is not None else "梳理第一步"
+    entry_scope = None
     detach_origin, remote_url = args.detach_origin, args.remote
     baseline = args.baseline_existing
 
@@ -381,8 +532,10 @@ def main() -> None:
         actor = input(kb_locale.t("setup_actor", lang, default=actor)).strip() or actor
         if knowledge is None:
             knowledge = ask_knowledge(lang)
-        if raw is None and knowledge != "extended":
-            raw = ask_raw(lang)
+        if raw is None:
+            raw = ask_raw(lang, default="on" if knowledge == "extended" else "off")
+        if first_setup:
+            entry_scope = ask_entry_scope(lang)
         if (not baseline and cfg.get("knowledge", "off") == "off"
                 and knowledge in ("cards", "extended") and real_tasks_exist()):
             baseline = ask_baseline(lang)
@@ -478,12 +631,14 @@ def main() -> None:
         if args.knowledge is None:
             print(kb_locale.t("setup_knowledge_default", lang))
         print(kb_locale.t("setup_confirm_core", lang, knowledge=knowledge, raw=raw))
+    if first_setup:
+        print(kb_locale.t("setup_scope_" + (entry_scope or "confirm"), lang))
     if cfg["mode"]=="shared":
         print("共享对话建卡通常省略 --owner，除非使用者指定固定负责人。")
     print("配置完成后，请核对同一条消息中的跟进、决定与灵感。先 find 查重，需要等待回复可 new --status waiting，留待以后用 new --idea 或 --todo。只读或禁记时不写。")
     if first_title:
         tm.cmd_new(argparse.Namespace(
-            id=args.first_id, domain=None if args.first_id else first_domain, slug=None if args.first_id else args.first_slug,
+            id=args.first_id, domain=None if args.first_id else first_domain, slug=None if args.first_id else first_slug,
             title=first_title, owner=None if cfg["mode"]=="shared" else actor, next=first_next, kb="none", tags="", summary=None, light=args.first_light, _no_push=True,
         ))
         removed, preserved = clean_demo()

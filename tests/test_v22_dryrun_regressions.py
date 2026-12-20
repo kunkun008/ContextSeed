@@ -422,20 +422,23 @@ class DryRunRegressions(unittest.TestCase):
                 self.cli("collect", "--feed", str(feed), "--once", "Example consent", code=2)
                 self.assertEqual(before, self.snapshot(self.root))
 
-    def test_setup_ignores_raw_and_default_and_custom_writer_locks(self):
+    def test_setup_ignores_default_and_custom_writer_locks_without_ignoring_raw(self):
         self.put("AGENTS.md", "# Example\n")
         self.put(".gitignore", "*.bak\n")
         custom = "Demo [Knowledge]"
         self.cli("--yes", "--knowledge", "cards", "--kb-root", custom, script="setup.py")
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True, timeout=10)
-        for path in ("raw/events.jsonl", "knowledge/.agent-work/writer.lock",
+        for path in ("knowledge/.agent-work/writer.lock",
                      custom + "/.agent-work/writer.lock", "example.bak"):
             result = subprocess.run(["git", "check-ignore", "-q", "--", path],
                                     cwd=self.root, timeout=10)
             self.assertEqual(result.returncode, 0, path)
+        raw_check = subprocess.run(["git", "check-ignore", "-q", "--", "raw/events.jsonl"],
+                                   cwd=self.root, timeout=10)
+        self.assertNotEqual(raw_check.returncode, 0, "raw/events.jsonl should not be ignored by default")
         before = (self.root / ".gitignore").read_bytes()
         self.cli("--yes", script="setup.py")
         self.assertEqual((self.root / ".gitignore").read_bytes(), before)
         bundled = (TOOLS.parent / ".gitignore").read_text().splitlines()
         self.assertIn("/knowledge/.agent-work/writer.lock", bundled)
-        self.assertIn("/raw/", bundled)
+        self.assertNotIn("/raw/", bundled)
