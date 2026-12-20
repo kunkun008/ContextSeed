@@ -4,13 +4,13 @@
 
 Help tomorrow’s AI understand your past, and your future self see how you became who you are today.
 
-[中文](README.md) · [Setup](SETUP.md) · [Command Guide](GUIDE.md) · [Testing & Checks](TESTING.md) · [Changelog](CHANGELOG.md) · [Download v2.2.0-rc.1](https://github.com/kunkun008/ContextSeed/releases/download/v2.2.0-rc.1/ContextSeed-v2.2.0-rc.1.zip)
+[中文](README.md) · [Setup](SETUP.md) · [Command Guide](GUIDE.md) · [Testing & Checks](TESTING.md) · [Changelog](CHANGELOG.md) · [Download v2.2.0-rc.2](https://github.com/kunkun008/ContextSeed/releases/download/v2.2.0-rc.2/ContextSeed-v2.2.0-rc.2.zip)
 
 > Formerly codenamed `agent-work` (earlier `v2.1.0-rc.5` and `v2.1.0-rc.6` archives retain the legacy filename; starting with `v2.2.0-rc.1`, release packages use `ContextSeed`). Extract into a fresh private folder, and never connect personal data to this public template repository.
 
 ContextSeed stores your decisions, evidence, progress, and long-term context as readable local Markdown and structured history, maintained by Python standard-library scripts. Whether you use Claude Code, Codex, Cursor today or switch to a brand-new assistant tomorrow, point it at the same local folder and it can pick up accurately on demand. You talk normally; the assistant looks up and maintains the records.
 
-- **Current release status:** **`v2.2.0-rc.1` (first v2.2 preview release)** is out. Local use requires only Python 3.11+ and its standard library—no database, vector store, cloud account, Git, or background daemon. MIT licensed.
+- **Current release status:** **`v2.2.0-rc.2` (v2.2 preview release)** is out. Local use requires only Python 3.11+ and its standard library—no database, vector store, cloud account, Git, or background daemon. MIT licensed.
 - **What’s new in this preview:** Built-in opt-in unified workspace knowledge (`knowledge/` short pages for humans & Obsidian + managed archive blocks, off by default during `setup`), fail-closed `<private>` filtering & dynamic untrusted fences, lightweight stale-intent review (`tm.py stale`), and read-only task-to-raw provenance (`tm.py trace` over a unified 9-field local JSONL schema).
 
 ---
@@ -39,31 +39,31 @@ The answer spans multiple readings, revisions, and turning points. **Task cards 
 
 ![Illustrative links between a final scene, reading notes, character motivation, and sound design](docs/images/obsidian.png)
 
-*Illustration of fictional notes in an Obsidian workflow, not an app screenshot. In `v2.2.0-rc.1`, `setup.py` can initialize a unified `knowledge/` starter scaffold (short pages + managed archives) plus optional incremental `.obsidian/graph.json` presets, and `context.py sync --lint --note` syncs archives, runs link/orphan checks, and appends an update log entry. Obsidian’s [graph view](https://help.obsidian.md/plugins/graph) renders note links; the links shown here were chosen by hand.*
+*Illustration of fictional notes in an Obsidian workflow, not an app screenshot. In `v2.2.0-rc.2`, `setup.py` can initialize a unified `knowledge/` starter scaffold (short pages + managed archives) plus optional incremental `.obsidian/graph.json` presets, and `context.py sync --lint --note` syncs archives, runs link/orphan checks, and appends an update log entry. Obsidian’s [graph view](https://help.obsidian.md/plugins/graph) renders note links; the links shown here were chosen by hand.*
 
 ---
 
 ## First Trial: No Commands Required—Just Talk to Your Assistant
 
-1. Download the [v2.2.0-rc.1 ZIP archive](https://github.com/kunkun008/ContextSeed/releases/download/v2.2.0-rc.1/ContextSeed-v2.2.0-rc.1.zip) from Releases and extract it into a **fresh empty folder**.
+1. Download the [v2.2.0-rc.2 ZIP archive](https://github.com/kunkun008/ContextSeed/releases/download/v2.2.0-rc.2/ContextSeed-v2.2.0-rc.2.zip) from Releases and extract it into a **fresh empty folder**.
 2. Make sure **Python 3.11+** is installed, and open that folder with an assistant that has local file and command access (plain web chats cannot maintain local files directly).
-3. Paste this message to your assistant:
+3. You can simply say “Install this project for me.” On first setup, the assistant should ask you to choose whether to enable the long-term knowledge base and the local raw archive. You can customize other settings as needed. You can also give both choices up front:
 
-> Read AGENTS.md and SETUP.md and confirm this is a freshly extracted sample copy. Keep everything local, share tasks across multiple conversations, leave the long-term knowledge library off for now, clear only unchanged sample entries, and do not enable remote sync. Save an idea for me: “Leave only the radio sound in the final scene,” and do not start working on it. Tell me where you saved it.
+> Read AGENTS.md and SETUP.md and confirm this is a freshly extracted sample copy. Keep everything local, share tasks across multiple conversations, leave the long-term knowledge library and raw archive off for now, clear only unchanged sample entries, and do not enable remote sync. Save an idea for me: “Leave only the radio sound in the final scene,” and do not start working on it. Tell me where you saved it.
 
 4. Start a brand-new conversation pointing at the same folder and ask:
 
 > What was that radio-sound idea from earlier? Did I ask you to start working on it?
 
-Expected result: the new conversation finds the idea and clearly states that it is parked with no execution authorization. Whenever you are ready to enable long-term knowledge later, run `setup.py --knowledge cards` (with `--baseline-existing` on an existing workspace so older cards do not flood the queue). If you hit a missed record, wrong card, or premature action, please share a sanitized report—**never upload your personal workspace folder**.
+Expected result: the new conversation finds the idea and clearly states that it is parked with no execution authorization. Whenever you are ready to enable long-term knowledge later, ask your assistant to run `setup.py --yes --knowledge cards` (with `--baseline-existing` on an existing workspace so older cards do not flood the queue). If you hit a missed record, wrong card, or premature action, please share a sanitized report—**never upload your personal workspace folder**.
 
 ---
 
-## Clear Scope: Shipped in v2.2.0-rc.1 vs. Later v2.2 Work vs. Future Extensions
+## Clear Scope: Shipped in v2.2.0-rc.2 vs. Later v2.2 Work vs. Future Extensions
 
 To keep what is shipped strictly separate from what is planned:
 
-### 1. What Works Today in `v2.2.0-rc.1`
+### 1. What Works Today in `v2.2.0-rc.2`
 
 - **Cross-chat continuity & strict guardrails (built on RC6):** Search active and archived cards, read compact briefs, active decisions, constraints, and unread inbox notes; capture parked ideas (`--idea`) or future to-dos (`--todo`) with revisit keywords (`--when`); run in `solo`, `shared`, or `roles` mode with optimistic concurrency (`--expect-version`) and reversible migration drills.
 - **Opt-in unified workspace knowledge (`tools/setup.py`, `kb_sync.py`, `kb_lint.py`, `kb_canonical.py`):** Off by default with plain-language interactive explanations of enabling vs. disabling and `cards` vs. `extended`. Enabling initializes a starter short-page + archive scaffold without overwriting existing notes and appends a deduplicated knowledge pointer to `AGENTS.md`. Sync updates only managed blocks, follows moved managed cards, reminds you to check backlinked short pages, supports canonical entity aliases, provides read-only graph/link checks (`context.py lint`, writing catalogs only on explicit `--write`), and bundles wrap-up into `context.py sync --lint --note`.
@@ -77,7 +77,7 @@ To keep what is shipped strictly separate from what is planned:
 - **Optional MCP bridge for web/mobile chat clients:** Connecting assistants that cannot directly touch local folders (such as web-only chat interfaces) via an optional MCP server remains an upcoming extension, not a core dependency.
 - **Complete localization of legacy RC6 CLI prompts:** New `v2.2` modules read from `kb_locale.py`, while some inherited RC6 CLI strings still contain Chinese text and will be migrated incrementally alongside further solo-user UX polish.
 
-### 3. Optional Plugins & Long-Term Vision (Not Bundled in `v2.2.0-rc.1`)
+### 3. Optional Plugins & Long-Term Vision (Not Bundled in `v2.2.0-rc.2`)
 
 ![Pixel office prototype with four roles working, two waiting, and one awaiting handoff](docs/images/office.png)
 
@@ -93,7 +93,7 @@ To keep what is shipped strictly separate from what is planned:
 
 - **Files on disk:** Start at `INDEX.md`. Readable Markdown task cards live in `tasks/<domain>/active/` (active, waiting, parked), `archive/`, and `inbox/`. Optional role manuals live in `agents/`, large reports in `artifacts/`, format examples in `templates/`, and optional raw-export scripts in `adapters/`. Opt-in unified knowledge lives under `knowledge/` (short pages + archives + `.agent-work/history.json`), and local raw conversation logs live under `raw/`.
 - **Ignored by default & zero hidden network calls:** `.gitignore` ignores `knowledge/`, `**/.agent-work/`, `/raw/`, and `.obsidian/` by default. Built-in scripts make no external LLM requests and do not phone home; data handling depends on the AI assistant environment you choose.
-- **Detaching from the template & private sync:** If you used `git clone` instead of downloading a release ZIP, immediately run `python3 tools/setup.py --yes --detach-origin` in the fresh clone. Before enabling Git sync, verify that both pull and push targets point strictly to your own private repository.
+- **Detaching from the template & private sync:** If you used `git clone` instead of downloading a release ZIP, confirm your first-time choices and add `--detach-origin` to your setup command. Before enabling Git sync, verify that both pull and push targets point strictly to your own private repository.
 - **Privacy & backups:** Task cards, knowledge notes, raw archives, and Git history may hold personal information, and `.gitignore` is not encryption. Never store passwords, tokens, private keys, cookies, API keys, or ID numbers in cards, knowledge files, or logs. Back up your workspace independently.
 - **Legacy branch:** The earlier generation remains on branch `v1`. Never unpack or copy new scripts over a live legacy library—read [Testing & Checks](TESTING.md) and rehearse on a copy first.
 
@@ -119,7 +119,7 @@ python3 tools/tm.py stale
 Initialize a clean shared workspace manually (removing only unchanged demo entries, with opt-in knowledge enabled):
 
 ```bash
-python3 tools/setup.py --yes --mode shared --actor Editor --lang English --clean-demo --knowledge cards
+python3 tools/setup.py --yes --mode shared --actor Editor --lang English --clean-demo --knowledge cards --raw off
 python3 tools/tm.py new --idea "Try a behind-the-scenes short when captions work offline." --when "offline captions"
 python3 tools/tm.py find --parked
 python3 tools/tm.py check --strict --review

@@ -46,6 +46,17 @@ def ask_knowledge(lang: str) -> str:
         print(kb_locale.t("setup_knowledge_invalid", lang))
 
 
+def ask_raw(lang: str) -> str:
+    print(kb_locale.t("setup_raw", lang))
+    while True:
+        choice = input(kb_locale.t("setup_raw_choice", lang)).strip().lower()
+        if choice in ("", "n", "1"):
+            return "off"
+        if choice in ("y", "2"):
+            return "on"
+        print(kb_locale.t("setup_raw_invalid", lang))
+
+
 def mask_url(url: str) -> str:
     return tm.SECRET_IN_URL.sub(r"\1***@", url)
 
@@ -295,6 +306,7 @@ def main() -> None:
     ap.add_argument("--actor", help="本机默认署名")
     ap.add_argument("--mode",choices=("solo","shared","roles"),help="单人、共享对话、固定岗位")
     ap.add_argument("--knowledge",choices=("off","cards","extended"),help="关闭（首次默认）、仅从任务卡整理、另加长期授权的摘录")
+    ap.add_argument("--raw", choices=("off", "on"), help="独立设置本机原文层，首次默认关闭，extended 兼容默认开启")
     ap.add_argument("--kb-root",help="知识库目录，默认 knowledge")
     ap.add_argument("--baseline-existing", action="store_true", help="开启知识库后记录存量任务卡基线")
     ap.add_argument("--raw-source", action="append", type=short_identifier, help="原文来源白名单短标识，可重复")
@@ -320,7 +332,10 @@ def main() -> None:
 
     if args.show and len(sys.argv)!=2:
         tm.die("--show 是独立的只读查询，请勿同时指定其他操作。",2)
-    if args.role:
+    defaults = vars(ap.parse_args([]))
+    options = {name for name, value in vars(args).items() if value != defaults[name]}
+    standalone_role = args.role and options <= {"role", "out", "all_clients", "yes"}
+    if standalone_role:
         if not args.out:
             tm.die("--role 必须配合 --out <目标目录>。")
         out_dir = Path(args.out).resolve()
@@ -330,7 +345,7 @@ def main() -> None:
         print(f"✓ 已为岗位「{args.role}」拼装入口到 {out_dir}：{', '.join(p.name for p in written)}")
         return
 
-    if args.clean_demo and not args.first_title and not args.yes:
+    if options == {"clean_demo"}:
         tm.protect_origin()
         removed, preserved = clean_demo()
         print(f"✓ 已清理 {len(removed)} 个内置示例（保留 templates/）" if removed else "没有可清理的内置示例。")
@@ -341,23 +356,33 @@ def main() -> None:
     cfg = tm.settings()
     if args.show:
         summary = {k: cfg.get(k) for k in ("language", "default_actor", "mode", "knowledge", "kb_root")}
-        summary.update(configured=bool(cfg), exclusions=len(cfg.get("exclude", [])),
+        summary.update(configured=bool(cfg), ask_before_setup=[] if cfg else ["knowledge", "raw"],
+                       raw=cfg.get("raw", "off"), exclusions=len(cfg.get("exclude", [])),
                        raw_sources=cfg.get("raw_sources", []), raw_exclude=cfg.get("raw_exclude", []),
                        review_cadence=cfg.get("review_cadence", "session"))
         print(json.dumps(summary, ensure_ascii=False))
         return
     lang = tm.one_line(args.lang or cfg.get("language","简体中文"),"语言")
+    if not args.yes and not sys.stdin.isatty():
+        tm.die(kb_locale.t("setup_noninteractive", lang), 2)
+    if args.role:
+        ap.error("--role 只能与 --out、--all-clients、--yes 一起使用。")
+
+    first_setup = not cfg
     actor = tm.one_line(args.actor or cfg.get("default_actor","助手"),"署名")
     knowledge = args.knowledge or cfg.get("knowledge")
+    raw = args.raw if first_setup else args.raw or cfg.get("raw", "off")
     first_title, first_domain, first_next = args.first_title, args.first_domain, args.first_next
     detach_origin, remote_url = args.detach_origin, args.remote
     baseline = args.baseline_existing
 
-    if not args.yes and sys.stdin.isatty():
+    if not args.yes:
         lang = input(kb_locale.t("setup_language", lang, default=lang)).strip() or lang
         actor = input(kb_locale.t("setup_actor", lang, default=actor)).strip() or actor
         if knowledge is None:
             knowledge = ask_knowledge(lang)
+        if raw is None and knowledge != "extended":
+            raw = ask_raw(lang)
         if (not baseline and cfg.get("knowledge", "off") == "off"
                 and knowledge in ("cards", "extended") and real_tasks_exist()):
             baseline = ask_baseline(lang)
@@ -376,10 +401,10 @@ def main() -> None:
                 first_domain = input(kb_locale.t("setup_domain", lang, default=first_domain)).strip() or first_domain
                 first_next = input(kb_locale.t("setup_next", lang, default=first_next)).strip() or first_next
 
-    knowledge_unasked = knowledge is None
     knowledge = knowledge or "off"
+    raw = raw or ("on" if knowledge == "extended" else "off")
     cfg.update(language=tm.one_line(lang,"语言"), default_actor=tm.one_line(actor,"署名"),
-               mode=args.mode or cfg.get("mode","solo"), knowledge=knowledge,
+               mode=args.mode or cfg.get("mode","solo"), knowledge=knowledge, raw=raw,
                kb_root=args.kb_root or cfg.get("kb_root","knowledge"))
     cfg["review_cadence"] = args.review_cadence or cfg.get("review_cadence", "session")
     for key, values in (("raw_sources", args.raw_source), ("raw_exclude", args.raw_exclude)):
@@ -400,6 +425,10 @@ def main() -> None:
                 raise ValueError("知识库须使用独立目录。")
         except ValueError as exc:
             tm.die(str(exc), 2)
+    try:
+        cursor = kb_sync.safe_path(ROOT, "raw/cursors.json") if raw == "on" else None
+    except ValueError as exc:
+        tm.die(str(exc), 2)
     tm.verify_entry_mirrors()
     configure_remote(detach_origin, remote_url)
     tm.protect_origin()
@@ -410,14 +439,10 @@ def main() -> None:
             try:
                 locale = kb_locale.layout_locale(kb_root, lang)
                 graph = kb_sync.safe_path(kb_root, ".obsidian/graph.json") if args.obsidian else None
-                cursor = kb_sync.safe_path(ROOT, "raw/cursors.json") if knowledge == "extended" else None
                 with kb_sync.writer_lock(kb_root, tm.repo_lock):
                     initialize_knowledge(kb_root, locale)
                     if graph is not None:
                         configure_obsidian(graph)
-                    if cursor is not None:
-                        cursor.parent.mkdir(exist_ok=True)
-                        write_missing(cursor, '{"format": 1, "sources": {}}\n')
                     if baseline:
                         import context
                         history = kb_sync.safe_path(kb_root, ".agent-work/history.json")
@@ -429,6 +454,12 @@ def main() -> None:
             except (ValueError, KeyError, TypeError, OSError) as exc:
                 tm.die("知识库初始化失败，请核对路径和数据格式：" + type(exc).__name__, 2)
         ignore_changed = update_gitignore(kb_root)
+        if cursor is not None:
+            try:
+                cursor.parent.mkdir(exist_ok=True)
+                write_missing(cursor, '{"format": 1, "sources": {}}\n')
+            except OSError as exc:
+                tm.die("原文层初始化失败，请核对 raw/ 和游标文件：" + type(exc).__name__, 2)
         tm.atomic_write(tm.LOCAL_CFG, json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
         agents_changed = update_agents_language(lang) or agents_changed
         if kb_root is not None:
@@ -443,8 +474,10 @@ def main() -> None:
     print(f"✓ 已初始化（language={lang}, default_actor={actor}），同步入口镜像并重建索引。")
     if agents_changed:
         print("已更新工作区入口。")
-    if knowledge_unasked:
-        print("知识库整理：未指定，已按默认关闭，任务记录不受影响。若还没问过使用者，请按 SETUP.md 的「知识库怎么问」说明三种选择，得到同意后再开启。")
+    if first_setup and args.yes and (args.knowledge is None or args.raw is None):
+        if args.knowledge is None:
+            print(kb_locale.t("setup_knowledge_default", lang))
+        print(kb_locale.t("setup_confirm_core", lang, knowledge=knowledge, raw=raw))
     if cfg["mode"]=="shared":
         print("共享对话建卡通常省略 --owner，除非使用者指定固定负责人。")
     print("配置完成后，请核对同一条消息中的跟进、决定与灵感。先 find 查重，需要等待回复可 new --status waiting，留待以后用 new --idea 或 --todo。只读或禁记时不写。")

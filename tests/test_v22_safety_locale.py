@@ -295,6 +295,8 @@ class LocaleStrings(unittest.TestCase):
         self.assertEqual(set(kb_locale._STRINGS), {"zh", "en"})
         setup_keys = {
             "setup_knowledge", "setup_knowledge_choice", "setup_knowledge_invalid",
+            "setup_raw", "setup_raw_choice", "setup_raw_invalid",
+            "setup_noninteractive", "setup_knowledge_default", "setup_confirm_core",
             "setup_language", "setup_actor", "setup_remote", "setup_first", "setup_domain",
             "setup_next", "setup_baseline", "setup_baseline_invalid", "setup_entry",
             "kb_home", "kb_catalog", "kb_archive", "kb_changelog", "kb_pending", "kb_about",

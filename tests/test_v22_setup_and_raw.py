@@ -92,6 +92,44 @@ class SetupExtensions(WorkspaceTest):
         self.assertEqual(summary["knowledge"], "off")
         self.assertEqual(summary["review_cadence"], "session")
 
+    def test_show_reports_core_choices_without_writing(self):
+        before = self.snapshot()
+        show = json.loads(self.run_cli("setup.py", "--show").stdout)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse(show["configured"])
+        self.assertEqual(show["ask_before_setup"], ["knowledge", "raw"])
+        self.assertEqual(show["raw"], "off")
+        result = self.setup_cli("--knowledge", "off", "--raw", "on")
+        self.assertNotIn("如果还没问过用户", result.stdout)
+        show = json.loads(self.run_cli("setup.py", "--show").stdout)
+        self.assertTrue(show["configured"])
+        self.assertEqual(show["ask_before_setup"], [])
+        self.assertEqual(show["raw"], "on")
+        self.assertEqual(show["knowledge"], "off")
+
+    def test_raw_on_with_knowledge_off_preserves_cursor_and_does_not_create_knowledge(self):
+        self.setup_cli("--knowledge", "off", "--raw", "on")
+        cursor = self.root / "raw/cursors.json"
+        self.assertEqual(json.loads(cursor.read_bytes()), {"format": 1, "sources": {}})
+        self.assertIn("/raw/", (self.root / ".gitignore").read_text().splitlines())
+        self.assertFalse(self.kb.exists())
+        cursor.write_text('{"format":1,"sources":{"example":{}}}', encoding="utf-8")
+        before = cursor.read_bytes()
+        self.setup_cli("--knowledge", "cards")
+        self.assertEqual(cursor.read_bytes(), before)
+        self.assertEqual(json.loads(self.run_cli("setup.py", "--show").stdout)["raw"], "on")
+        self.setup_cli("--raw", "off")
+        self.assertEqual(cursor.read_bytes(), before)
+        self.assertEqual(json.loads(self.run_cli("setup.py", "--show").stdout)["raw"], "off")
+
+    def test_raw_off_overrides_extended_and_survives_reconfiguration(self):
+        self.setup_cli("--knowledge", "extended", "--raw", "off")
+        self.assertTrue(self.kb.exists())
+        self.assertFalse((self.root / "raw").exists())
+        self.setup_cli("--knowledge", "extended")
+        self.assertFalse((self.root / "raw").exists())
+        self.assertEqual(json.loads(self.run_cli("setup.py", "--show").stdout)["raw"], "off")
+
     def test_preserves_existing_pages_catalog_and_entry(self):
         originals = {
             "knowledge/首页.md": "# 自用首页\r\n\r\n原有内容。\r\n",
@@ -136,6 +174,8 @@ class SetupExtensions(WorkspaceTest):
             self.assertEqual(cfg[key], value)
             self.assertEqual(show[key], value)
         cursor = self.root / "raw/cursors.json"
+        self.assertEqual(cfg["raw"], "on")
+        self.assertEqual(show["raw"], "on")
         self.assertEqual(json.loads(cursor.read_bytes()), {"format": 1, "sources": {}})
         self.assertIn("/raw/", (self.root / ".gitignore").read_text().splitlines())
         options = json.loads(graph.read_bytes())
@@ -174,13 +214,14 @@ class SetupExtensions(WorkspaceTest):
         self.new_card("old")
         master, slave = pty.openpty()
         try:
-            os.write(master, b"\n\n2\n\n\n")
+            os.write(master, b"\n\n2\n1\n\n\n")
             result = self.run_cli("setup.py", "--lang", "English", stdin=slave)
         finally:
             os.close(master)
             os.close(slave)
         for phrase in ("Language for replies", "Default local author", "maintain a long-term knowledge base",
-                       "Choose 1, 2 or 3", "Baseline existing task cards", "First task title"):
+                       "Choose 1, 2 or 3", "Raw archive [", "nine-field JSONL schema",
+                       "Baseline existing task cards", "First task title"):
             self.assertIn(phrase, result.stdout)
         self.assertIn("新增候选 0", self.run_cli("context.py", "collect").stdout)
 

@@ -53,3 +53,27 @@
 
 6. **品牌一致与防误推回归（`tools/tm.py`、`tools/kb_locale.py`）**
    - `tm.py --version` 改为动态读取根目录 `VERSION`（输出 `ContextSeed 2.2.0-rc.1`），避免版本号滞后；模板仓防误推同时拦截 `agent-work` 与 `ContextSeed` 远端地址；`kb_locale.py` 为 v2.2 新增交互与体检输出提供中英双语支撑。
+
+---
+
+## v2.2.0-rc.2 · 2026-12-21（首次安装体验与原文层独立开关修订）
+
+本版源于 `v2.2.0-rc.1` 发布后的首次真实实测反馈：用全新 Codex 对话只发一句「帮我安装这个项目」时，自治型 AI 把文档里的默认值当成了可跳过的逃生口，未向用户确认就直接跑完了 `setup.py --yes --mode solo --knowledge off --clean-demo`。
+
+### 为什么做这些改动（设计原因）
+
+1. **核心体验必须由用户亲手选，其余项按需自选（`SETUP.md`、`tools/setup.py`、`tools/kb_locale.py`）**
+   - *背景与原因*：如果首次安装一口气盘问七八项配置，新手会嫌烦；但如果全部静默套默认，用户甚至不知道项目还有长期知识库和原文层这两个核心能力。
+   - *本版实现*：在 `SETUP.md` 顶部立下首轮安装硬停闸——只要 `setup.py --show` 为 `configured: false` 且用户未明说两项核心选择，助手必须停下来在同一轮问清**长期知识库**与**原文层**，末尾附一句说明协作方式、语言、私有同步、Obsidian 图谱、整理频率和禁记词可按需自定义，等用户回复后再执行。明确区分「首轮没提到（必须先问）」与「问过之后跳过（才设为 `off`）」。
+
+2. **非交互终端防静默写盘护栏与 `--show` 显式提示（`tools/setup.py`）**
+   - *背景与原因*：AI 助手执行命令行通常处于非 TTY 环境，旧版 `setup.py` 在 `not args.yes and not isatty()` 时直接跳过问答并按默认值写盘。
+   - *本版实现*：非 TTY 且未传 `--yes` 运行初始化时，脚本直接以退出码 `2` 拒绝落盘，不生成 `.tm-local.json`、不改入口、不删示例卡；`setup.py --show` 在未初始化时返回 `ask_before_setup: ["knowledge", "raw"]`；即使首次带 `--yes` 省略任一核心项，也会打印双语提醒要求助手向用户确认。
+
+3. **原文层独立开关 `--raw on|off` 与未适配客户端自找方案指引（`tools/setup.py`、`SETUP.md`、`adapters/README.md`）**
+   - *背景与原因*：此前原文层游标只绑在 `--knowledge extended` 上，用户无法「关闭知识库、只开原文层」；同时，不同用户使用的 AI 客户端千差万别，不可能等所有客户端官方适配完再用原文层。
+   - *本版实现*：新增 `--raw on|off` 独立控制本机 `raw/` 游标与 `.gitignore` 保护（保持与 `--knowledge extended` 向后兼容）；将 `adapters/README.md` 对齐到实际导出的 9 个字段（`id/topic/text/scope/date/speaker/source_app/thread/ts`）；在 `SETUP.md` 明确指引——遇到尚未内置适配器的客户端（如 Codex、Claude Code、Cursor、Gemini、ChatGPT 导出），由用户的 AI 对照 9 字段统一 JSONL 协议核实来源路径、过滤凭据与 `<private>`、先 `--dry-run` 抽检，经用户同意后再落地。
+
+4. **真实反馈进回归测试与人工盲测（`tests/`）**
+   - 补齐非 TTY 拦截、独立 `--raw`、`--show`、TTY 双核心问答与 `SETUP.md` 契约自动化测试（总计 205 项通过），并在 `tests/real_scenarios.md` 新增第 7 条人工盲测场景。同时修补 `SETUP.md` 第 4 条补齐 `ContextSeed` 模板拦截说明。
+

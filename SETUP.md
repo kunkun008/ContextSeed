@@ -1,16 +1,29 @@
 # 第一次使用
 
+## 首次安装前先问用户（硬规则）
+
+先运行 `python3 tools/setup.py --show`。若返回 `configured: false`，且用户只说「帮我安装」「帮我初始化」或尚未明确两项核心选择，助手必须停下来，在同一条对话消息里确认长期知识库和原文层，等用户回复后再运行 `setup.py --yes`。已经明确的选择可以简短复述，只追问还缺的。首轮禁止直接套用 `solo + off` 初始化或清理示例。
+
+首轮没有提到某项，必须先问。问过并收到回复后，用户明确跳过或在回复中略过某一项，才将该项设为 `off`。确定两项取值后即可按选择安装。
+
+1. **长期知识库**：关闭、从任务整理、任务加指定资料。按下文说明关闭后仍能记任务，查长期偏好或经验要翻任务记录。以后可随时改。
+2. **原文层**：关闭或开启。开启后可用任务卡上的消息锚点只读回查原文前后文。开启本身只准备本地目录和游标，导出范围另行确认。
+
+提问末尾附上可选入口：「协作方式（单人/多对话/固定岗位）、语言、私有 Git 同步、Obsidian 图谱、整理频率和禁记词会先按常用方式处理；如果你喜欢自定义，现在可以挑想改的项一并告诉我，之后也能随时调整。」
+
+## 安装步骤
+
 请让有权读写此目录的助手代办。可以直接说「我用几个对话写剧本，帮我在本机接着记，别读聊天记录」。不需要用户取岗位名、选内部字段、安装 Git 或提供模型账号。
 
 1. 核对工作目录，读 `python3 tools/setup.py --show` 和 `python3 tools/tm.py --version`。`configured: false` 表示本机未初始化。已有设置优先沿用，旧工作库单独处理。不要覆盖现有入口或把一个旧库当空白模板。检查 `TM_ROOT`、`TM_ACTOR` 是否指向预期目录和身份。
 2. 从说话习惯和工作安排推断。一个固定助手用 `solo`。开多个对话共同续做用 `shared`，建卡省略 `--owner`，共享卡归 `@shared`，操作保留实际署名。有固定分工用 `roles`，每个助手用自己的 `--as` 或环境变量 `TM_ACTOR`，建卡指明 `--owner`。混合场景可在 shared 下为少数卡指定负责人。切换模式不会批量改旧卡。
-3. 默认本机、用户常用语言、知识关闭。首次安装按下面「知识库怎么问」问一次，用户已表明选择就不再问，没回答就保持 `off`。已有设置不重问。允许只从卡片整理才用 `cards`，明确允许今后持续导入指定摘录才用 `extended`。仅授权单次文件时，保持 `cards`，用 `python3 tools/context.py collect --feed 文件 --once 授权出处`。敏感内容不保存。同目录知识默认在 `knowledge/`，外部位置用 `--kb-root`，切换只改指向。只问无法从现有信息判断且会改变数据去向或权限的问题。
-4. 推荐用独立解压目录。若克隆了模板，先用 `--detach-origin` 断开模板，勿在有真实远端的旧库执行。只在核实目标为用户自己的私有仓库后使用 `--remote`。启用 Git 时写卡可能自动推送，GitHub 上名为 agent-work 的推送目标会被拦截，私人仓库使用其他名称。地址拦截不能鉴别所有公开仓库。不要在地址、任务或命令中放凭据。
-5. 用下方相符的一条配置，读回 `--show`。首张真实卡先查重。空白模板转自用时 `--clean-demo` 只清除内置且未改的示例，已修改或有新留言的保留。传 `--first-title` 建首卡也会清未改示例。演示和接手已有工作无需清理。用 `python3 tools/tm.py check --strict` 复核，原始示例刻意有未读提醒。
+3. 默认仅本机、用用户常用语言。首次安装明确传入 `--knowledge` 和 `--raw`，已有设置优先沿用。仅授权从任务卡整理时用 `cards`，明确允许持续导入指定摘录时用 `extended`。仅授权单次文件时保持 `cards`，用 `python3 tools/context.py collect --feed 文件 --once 授权出处`。敏感内容不保存。同目录知识默认在 `knowledge/`，外部位置用 `--kb-root`，切换只改指向。
+4. 推荐用独立解压目录。若克隆了模板，先用 `--detach-origin` 断开模板，勿在有真实远端的旧库执行。只在核实目标为用户自己的私有仓库后使用 `--remote`。启用 Git 时写卡可能自动推送，GitHub 上名为 `agent-work` 或 `ContextSeed` 的推送目标都会被拦截，私人仓库使用其他名称。地址拦截不能鉴别所有公开仓库。不要在地址、任务或命令中放凭据。
+5. 按已确认的两项选择配置，并用 `--show` 读回。以下命令假定原文层选择关闭。首张真实卡先查重。空白模板转自用时 `--clean-demo` 只清除内置且未改的示例，已修改或有新留言的保留。传 `--first-title` 建首卡也会清未改示例。演示和接手已有工作无需清理。用 `python3 tools/tm.py check --strict` 复核，原始示例刻意有未读提醒。
 
-    python3 tools/setup.py --yes --mode solo --actor 助手 --lang 简体中文 --knowledge off
-    python3 tools/setup.py --yes --mode shared --actor 编剧对话 --knowledge cards --clean-demo
-    python3 tools/setup.py --yes --mode roles --actor 协作示例 --knowledge off
+    python3 tools/setup.py --yes --mode solo --actor 助手 --lang 简体中文 --knowledge off --raw off
+    python3 tools/setup.py --yes --mode shared --actor 编剧对话 --knowledge cards --raw off --clean-demo
+    python3 tools/setup.py --yes --mode roles --actor 协作示例 --knowledge off --raw off
 
 配置会同步更新三个入口的语言约定。开局消息同时提到的任务也要接着处理。先查旧卡，按实际需要记下有待跟进、要保留的事，再用 `brief` 核对。只要求试用或查看时不要记入个人资料。
 
@@ -34,6 +47,13 @@
 
 用户只说「好」「可以」，分不清选哪种时，再确认一次，不要替用户选范围更大的。用户主动要求建知识库，算同意开启，只需确认资料来源。助手不得因为命令提示已关闭就自行开启。
 
+## 原文层与未适配客户端怎么办
+
+- 用 `--raw on` 开启原文层。即使长期知识库关闭，也能准备 `raw/cursors.json`，并确保 Git 忽略 `/raw/`。`--raw off` 保留已有原文和游标。`--show` 会显示本机选项。可重复传入 `--raw-source` 和 `--raw-exclude` 来记录已确认的来源与排除标识。
+- 首次安装应显式传入原文选择。为兼容已有自动化，首次命令省略 `--raw` 时，`--knowledge extended` 会准备原文层，其他知识库选项默认关闭。后续省略 `--raw` 会沿用本机记录，旧配置没有该字段时显示关闭。
+- 当前唯一内置并已实测的适配器是 `adapters/export_openmausbot.py`。若所用客户端暂无内置适配器，例如 Codex、Claude Code、Cursor、Gemini 或 ChatGPT 导出，助手对照 [适配器说明](adapters/README.md) 的 9 字段统一 JSONL 协议，自行核实客户端的本机历史路径或官方导出方式，拟定只读导出和转换方案，保持原始历史文件不变。
+- 先向用户说明来源路径或导出入口、选取的会话或时间范围和过滤规则。只保留获准的用户与助手消息，排除凭据、禁记内容和 `<private>` 片段，私密标签未闭合时跳过整条。用 `--dry-run` 做只读抽样核验，只查看合成样例或已获准读取的范围，并核对字段、锚点和过滤结果。用户确认方案和导出范围后，才写入 `raw/<source>/<YYYY-MM>.jsonl`。
+
 ## 固定岗位与限制
 
 可复制 `agents/AGENT.template.md` 到 `agents/<短名>/AGENT.md`，只放长期职责、边界与署名。用 `python3 tools/setup.py --yes --role daily --out ../daily-entry --all-clients` 生成指向此库的三个入口，不覆盖不同内容。仅在单独空目录使用。全局配置保存在本机 `.tm-local.json`，各岗位共用同一目录时别轮流改默认署名。
@@ -44,6 +64,5 @@
 
 - `cards` 和 `extended` 会按语言补齐短页、档案目录与工作区入口，保留现有页面。目录缺失时自动生成。
 - 老库可以加 `--baseline-existing`，将存量任务卡记为本次整理的基线，之后只收变化。交互开启时有存量卡会询问，默认记录基线。
-- `extended` 会准备本机 `raw/` 与水位线文件。用可重复的 `--raw-source` 和 `--raw-exclude` 记录已确认的来源与排除标识。配置本身不会读取或导出对话。
 - `--review-cadence session|weekly|manual` 只保存频率偏好，默认 `session`。用 `--show` 读回本机配置。
 - 启用知识库时可加 `--obsidian`，更新图谱筛选并隐藏未解析链接，保留已有配色和其他图谱设置。

@@ -10,7 +10,7 @@ _STRINGS = {
 它把以后还用得上的偏好、决定和经验整理成笔记，换个对话或换个 AI 也能查到。
 
   1. 关闭（默认）：只记任务、进度和当时的决定，不整理知识库。以后想找偏好或经验，要回头翻任务记录。
-  2. 从任务整理：AI 只从任务记录里挑内容整理，不读聊天记录。其他文件每次都要你同意才导入。
+  2. 从任务整理：我只从任务记录里挑内容整理，不读聊天记录。其他文件每次都要你同意才导入。
   3. 任务加指定资料：在第 2 种之上，你长期同意导入的资料可以持续整理，不用每次再问。没指定的不读。
 
 三种都不影响任务记录，也不会在后台自己运行。开启后整理会多用一些 AI 额度。
@@ -18,6 +18,16 @@ _STRINGS = {
 """,
         "setup_knowledge_choice": "请选择 1、2 或 3 [默认 1 关闭]：",
         "setup_knowledge_invalid": "没有这个选项，请输入 1、2 或 3，直接回车为关闭。",
+        "setup_raw": "是否开启本机原文层（raw/）？开启后可以按锚点只读回查前后文。"
+                     "若当前客户端没有内置适配器，可让 AI 对照 adapters/README.md 的 9 字段统一 JSONL 协议，找只读导出方案。",
+        "setup_raw_choice": "原文层 [n/1 关闭（默认），y/2 开启]：",
+        "setup_raw_invalid": "请输入 n、1、y 或 2，直接回车为关闭。",
+        "setup_noninteractive": "非交互终端不能直接套用默认值初始化。请先在对话里向用户确认长期知识库与原文层是否开启。"
+                                "其余项（协作方式、语言、私有 Git 同步、Obsidian 图谱、整理频率、禁记词）可按需自定义。"
+                                "得到回复后再带 --yes、--knowledge 和 --raw 执行。",
+        "setup_knowledge_default": "长期知识库未指定，已按默认关闭。",
+        "setup_confirm_core": "首次使用 --yes 时未明确传入两项核心选择（--knowledge {knowledge} / --raw {raw}）。"
+                              "如果还没问过用户，请在回复中按 SETUP.md 确认长期知识库与原文层两项选择。",
         "setup_language": "AI 回复与任务卡正文使用什么语言 [默认 {default}]：",
         "setup_actor": "本机默认署名 [默认 {default}]：",
         "setup_remote": "当前 origin 推送目标为 {remote}；输入私有仓库地址，填 local 切纯本机，或回车跳过：",
@@ -64,6 +74,19 @@ Knowledge maintenance uses additional AI quota. You can change this later and ex
 """,
         "setup_knowledge_choice": "Choose 1, 2 or 3 [default 1, off]: ",
         "setup_knowledge_invalid": "Enter 1, 2 or 3, or press Enter to leave it off.",
+        "setup_raw": "Enable the local raw archive (raw/) for read-only context lookup by message anchor? "
+                     "If your client has no built-in adapter, ask your AI to use the nine-field JSONL schema in "
+                     "adapters/README.md to find a read-only export method.",
+        "setup_raw_choice": "Raw archive [n/1 off (default), y/2 on]: ",
+        "setup_raw_invalid": "Enter n, 1, y or 2, or press Enter to leave it off.",
+        "setup_noninteractive": "Setup cannot apply defaults in a non-interactive terminal. First ask the user "
+                                "about the long-term knowledge base and raw archive. Other options such as "
+                                "collaboration, language, private Git sync, Obsidian graph, review cadence and "
+                                "excluded terms can be customized. After the reply, run with --yes, --knowledge and --raw.",
+        "setup_knowledge_default": "Long-term knowledge was unspecified and defaults to off.",
+        "setup_confirm_core": "First setup with --yes omitted at least one core option "
+                              "(--knowledge {knowledge} / --raw {raw}). If you have not asked the user yet, confirm both "
+                              "the long-term knowledge base and raw archive choices in your reply, following SETUP.md.",
         "setup_language": "Language for replies and task cards [default {default}]: ",
         "setup_actor": "Default local author [default {default}]: ",
         "setup_remote": "Current push target: {remote}. Enter a private remote, local, or press Enter to skip: ",
