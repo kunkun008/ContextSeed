@@ -1,5 +1,11 @@
 # Local runtime & machine-specific files
 .tm.lock
+*.lock
+.tmp-*
+*.tmp
+*.swp
+*~
+.DS_Store
 .tm-local.json
 .tm-pending.json
 __pycache__/
@@ -15,7 +21,12 @@ artifacts/*
 *.sqlite
 *.sqlite3
 
-# Local knowledge is never implicitly published
+# Obsidian client settings (optional local graph preferences)
+.obsidian/
+
+# Local knowledge and raw conversation archives are never implicitly published
 knowledge/
 **/.agent-work/
+/knowledge/.agent-work/writer.lock
 .migration/
+/raw/

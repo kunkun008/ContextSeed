@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """tm.py — 极简任务记忆工具（纯 Python 标准库，Linux / macOS / Windows 通用）。
 
-7 条日常命令 + 只读 check：
-  new / brief / find / write / note / close / sync / check
+7 条日常命令 + 只读 check / stale / trace：
+  new / brief / find / write / note / close / sync / check / stale / trace
 运行 `python3 tools/tm.py -h` 或 `python3 tools/tm.py <子命令> -h` 查看用法。
 """
 
@@ -21,7 +21,16 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterable
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+if __package__:
+    from . import kb_safety, raw_ref
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import kb_safety
+    import raw_ref
 
 try:
     import fcntl
@@ -85,12 +94,15 @@ SECRET_RULES = (
     ("疑似证件号", re.compile(r"(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)")),
 )
 LEGACY_PATH_RE = re.compile(r"(?:/workspace/|<AI根目录>)")
-CARD_ID_RE = re.compile(r"^[a-z0-9]+-\d{8}-[a-z0-9][a-z0-9-]*$")
+CARD_ID_PATTERN = r"[a-z0-9]+-\d{8}-[a-z0-9][a-z0-9-]*"
+CARD_ID_RE = re.compile(rf"^{CARD_ID_PATTERN}$")
+CARD_REF_RE = re.compile(rf"\b{CARD_ID_PATTERN}", re.ASCII)
 DOMAIN_RE = re.compile(r"^[a-z0-9]+$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 SECRET_IN_URL = re.compile(r"(://)[^/@\s]+@")
 VAGUE_NEXT = {"", "tbd", "todo", "none", "pending", "continue", "待定", "待填", "无", "继续"}
 ROOT_LIST_CAP = 10
+TRACE_CONTEXT_MAX = 20
 
 
 def now_str() -> str:
@@ -104,6 +116,13 @@ def now_stamp() -> str:
 def die(msg: str, code: int = 1) -> None:
     print(f"错误：{msg}", file=sys.stderr)
     sys.exit(code)
+
+
+def close_broken_stdout():
+    # Prevent the interpreter's final flush from reporting the same broken pipe.
+    with open(os.devnull, "w") as sink:
+        os.dup2(sink.fileno(), sys.stdout.fileno())
+    sys.exit(0)
 
 
 def settings():
@@ -170,8 +189,12 @@ def refuse_secrets(text: str, where: str = "内容") -> None:
         die(f"{where}命中疑似敏感信息（{'、'.join(hits)}），已拒绝写入。请移除凭据或证件号后重试。", 2)
 
 
+def has_mojibake(text: str) -> bool:
+    return "\ufffd" in text or re.search(r"\?{4,}", text) is not None
+
+
 def refuse_mojibake(text: str, where: str = "输入") -> None:
-    if "\ufffd" in text or re.search(r"\?{4,}", text):
+    if has_mojibake(text):
         die(f"{where}疑似包含编码损坏字符（如 ????，常见于 PowerShell 5.1 管道）。请改用 --file <UTF-8文件> 或直接传参。", 2)
 
 
@@ -424,12 +447,12 @@ def inbox_notes(tid: str) -> list[Path]:
     return sorted(p for p in d.iterdir() if p.is_file() and p.suffix == ".md") if d.is_dir() else []
 
 
-def card_locations():
+def card_locations(*, safe_only=False):
     """Index both filenames and declared IDs, including legacy layouts."""
     found = {}
     paths = [p for d in domain_dirs() for p in active_paths(d)] + archived_paths()
     for path in paths:
-        if path.name == "INDEX.md":
+        if path.name == "INDEX.md" or (safe_only and not raw_ref.safe_descendant(ROOT, path)):
             continue
         keys = {path.stem}
         with path.open(encoding="utf-8-sig", errors="replace") as stream:
@@ -449,9 +472,9 @@ def conflicts(locations):
             for key, paths in locations.items() if len(paths) > 1}
 
 
-def locate_card(tid: str, include_archive: bool = True) -> Path | None:
+def locate_card(tid: str, include_archive: bool = True, *, safe_only=False) -> Path | None:
     domain_of(tid)
-    locations = card_locations()
+    locations = card_locations(safe_only=safe_only)
     if problem := conflicts(locations).get(tid):
         die(problem + "。请先核对两份记录。", 2)
     for path in locations.get(tid, []):
@@ -475,8 +498,8 @@ def active_paths(d):
     return sorted([*d.glob("*.md"), *(d/"active").glob("*.md")])
 
 
-def load_card(tid: str, include_archive: bool = True) -> tuple[Path, dict[str, str], str, dict[str, str]]:
-    p = locate_card(tid, include_archive=include_archive)
+def load_card(tid: str, include_archive: bool = True, *, safe_only=False) -> tuple[Path, dict[str, str], str, dict[str, str]]:
+    p = locate_card(tid, include_archive=include_archive, safe_only=safe_only)
     if not p:
         die(f"找不到任务卡：{tid}（预期路径 {active_card_path(tid)}）")
     try:
@@ -494,7 +517,7 @@ def domain_dirs() -> list[Path]:
     return sorted(d for d in TASKS_DIR.iterdir() if d.is_dir() and d.name not in RESERVED_DOMAINS and not d.name.startswith("."))
 
 
-def _read_cards(paths: list[Path]) -> list[tuple[Path, dict[str, str], str, dict[str, str]]]:
+def _read_cards(paths: Iterable[Path]) -> list[tuple[Path, dict[str, str], str, dict[str, str]]]:
     out = []
     for p in paths:
         if p.name == "INDEX.md":
@@ -918,6 +941,9 @@ def show_brief(a):
     st_cn = STATUS_LABELS.get(STATUS_ALIASES.get(head.get("status", "active").lower(), "active"), head.get("status", "-"))
     print(f"=== {tid}｜{head.get('title', '')} ===")
     print(f"路径：{rel_str(p)}｜领域：{head.get('domain', '-')}｜负责人：{head.get('owner', '-')}｜状态：{st_cn}｜更新：{head.get('updated', '-')}｜kb：{head.get('kb', 'none')}｜沉淀：{head.get('settle', 'none')}")
+    refs = raw_ref.extract_refs(raw_ref.card_text(head, sections))
+    if refs:
+        print(f"原文引用：{len(refs)} 处（回查命令：python3 tools/tm.py trace {tid}）")
     finished = is_archived_path(p) or status_of(head) in ("done", "cancelled")
     review = needs_review(head, sections)
     if finished:
@@ -986,6 +1012,55 @@ def show_brief(a):
         print(f"历史日志 {len(logs)} 行（--full 或 --log N）")
         if a.full or a.log>0:
             print("\n".join(logs if a.full else logs[-a.log:]))
+
+def trace_context_size(value: str) -> int:
+    message = f"上下文窗口须为 0 到 {TRACE_CONTEXT_MAX} 的整数。"
+    try:
+        size = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(message) from None
+    if not 0 <= size <= TRACE_CONTEXT_MAX:
+        raise argparse.ArgumentTypeError(message)
+    return size
+
+
+def cmd_trace(a: argparse.Namespace) -> None:
+    if a.ref is not None:
+        if not raw_ref.valid_id(a.ref):
+            die("原文锚点须为非空单行文字。", 2)
+        refs = [a.ref]
+    else:
+        _, head, _, sections = load_card(a.id, safe_only=True)
+    index = raw_ref.read_raw_index(ROOT)
+    if a.ref is None:
+        refs = raw_ref.extract_refs(raw_ref.card_text(head, sections), index)
+    print("历史原文证据，绝非当前执行授权。")
+    matches, missing = raw_ref.lookup_refs(ROOT, refs, index=index)
+    if not refs:
+        print("该任务卡未识别到原文锚点。")
+    for match, window, before, after in raw_ref.context_windows(index, matches, a.context):
+        messages = []
+        for row in window:
+            marker = "[命中]" if row is match else "[上下文]"
+            metadata = [f"{key}={row[key]}" for key in (*raw_ref.FIELDS[:-1], "path", "line_no")
+                        if key in row]
+            if not row.get("speaker"):
+                metadata.append("speaker=未知")
+            if not (row.get("ts") or row.get("date")):
+                metadata.append("ts=未知")
+            messages.append("\n".join((marker, *metadata, "", row["text"])))
+        print(kb_safety.fence_untrusted("\n\n".join(messages), label="历史原文证据"))
+        if before or after:
+            hint = (f"若未获取到关键信息，可用 --context N 扩大窗口（上限 {TRACE_CONTEXT_MAX}）。"
+                    if a.context < TRACE_CONTEXT_MAX else f"已达到单侧 {TRACE_CONTEXT_MAX} 条上限。")
+            print(f"提示：前后仍有未展开消息（前 {before} 条 / 后 {after} 条）。" + hint)
+    for ref_id in missing:
+        print(f"{ref_id}：本机 raw/ 未找到（可能未同步原文层）")
+    if a.ref is not None:
+        cards, confirmed = raw_ref.find_card_backlinks(a.ref)
+        print("引用任务卡：" + ("、".join(cards) or "无"))
+        print("引用知识定稿：" + ("、".join(f"#{number}" for number in confirmed) or "无"))
+
 
 def _clip_hit_line(line: str, terms: list[str], limit: int = 80) -> str:
     s = re.sub(r"\s+", " ", line).strip()
@@ -1614,7 +1689,7 @@ def cmd_check(a: argparse.Namespace) -> None:
                     if result != "存在":
                         (errors if result == "缺失" else warnings).append(f"{rel_str(p)}: 必要文件{result}")
             if a.review and status_of(head) in ACTIVE_STATUSES:
-                refs = set(re.findall(r"\b[a-z0-9]+-\d{8}-[a-z0-9][a-z0-9-]*", current, re.ASCII))
+                refs = set(CARD_REF_RE.findall(current))
                 refs.add(head.get("related",""))
                 review.append((tid, refs, status_of(head)))
             if STATUS_ALIASES.get(head.get("status", "").lower(), "") in ACTIVE_STATUSES:
@@ -1682,9 +1757,87 @@ def cmd_check(a: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def nonnegative_int(value: str) -> int:
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError("请输入非负整数。")
+    return number
+
+
+def cmd_stale(a: argparse.Namespace) -> None:
+    """Suggest review of silent or structurally stale open tasks."""
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from kb_locale import resolve_locale, t
+
+    collisions = conflicts(card_locations())
+    if collisions:
+        die("请先核对同号任务：" + "、".join(sorted(collisions)), 2)
+    lang = settings().get("language", "简体中文")
+    chinese = resolve_locale(lang) == "zh"
+    today = dt.datetime.now(TZ).date()
+    thresholds = {"active": a.active_days, "waiting": a.waiting_days}
+    completed = {p.stem for p, head, _, _ in all_archived_cards()
+                 if head.get("id") == p.stem and status_of(head) == "done"}
+    result = []
+    for path, head, _, _ in all_active_cards():
+        status = STATUS_ALIASES.get(head.get("status", "").strip().lower())
+        if status not in thresholds:
+            continue
+        date = parse_date(head.get("updated", ""))
+        days = (today - date).days if date is not None else None
+        related = head.get("related")
+        related_done = next((tid for tid in CARD_REF_RE.findall(related or "") if tid in completed), None)
+        reasons = []
+        if days is not None and days > thresholds[status]:
+            reasons.append("silent")
+        if related_done:
+            reasons.append("related_done")
+        if reasons:
+            result.append({
+                "id": head.get("id", path.stem), "title": head.get("title", ""),
+                "status": status, "updated": head.get("updated", ""), "days": days,
+                "related": related_done or related, "reasons": reasons,
+            })
+    result.sort(key=lambda item: (
+        item["days"] is None, parse_ts_key(item["updated"]), item["id"],
+    ))
+    items, deferred = result[:a.limit], max(0, len(result) - a.limit)
+    if a.json:
+        print(json.dumps({"items": items, "deferred_count": deferred}, ensure_ascii=False))
+        return
+
+    print(t("stale_header", lang))
+    if not result:
+        print(t("stale_empty", lang))
+        return
+    for item in items:
+        reasons = []
+        if "silent" in item["reasons"]:
+            days = item["days"]
+            reasons.append(f"{days} 天未更新" if chinese else f"{days} days without updates")
+        if "related_done" in item["reasons"]:
+            related = item["related"]
+            reasons.append(f"关联卡 {related} 已完成归档" if chinese else f"Related task {related} was archived as done")
+        print(f"- {item['id']} · {item['title']} · " + " · ".join(reasons))
+    if deferred:
+        print(t("stale_more_hint", lang, count=deferred))
+    if items:
+        print(t("stale_choices", lang))
+
+
+def app_version() -> str:
+    vf = Path(__file__).resolve().parent.parent / "VERSION"
+    try:
+        ver = vf.read_text(encoding="utf-8").strip()
+    except OSError:
+        ver = ""
+    return f"ContextSeed {ver or '2.2.0-rc.1'}"
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="tm.py", description="极简任务记忆工具（7 条日常命令 + 只读 check）。", epilog="追加进展用 write ID log 正文。用 python3 tools/tm.py <子命令> -h 查看参数与示例。")
-    p.add_argument("--version",action="version",version="ContextSeed 2.1.0-rc.6")
+    p.add_argument("--version",action="version",version=app_version())
     sp = p.add_subparsers(dest="cmd", required=True)
 
     s = sp.add_parser("new", help="开新卡（--light 建自然生长轻卡）", epilog="示例：python3 tools/tm.py new --domain net --slug router-dns --title '排查 DNS' --owner 运维示例 --next '验证 DoH'")
@@ -1713,6 +1866,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--full",action="store_true")
     s.add_argument("--log",type=int,default=0)
     s.set_defaults(fn=cmd_brief)
+
+    s = sp.add_parser("trace", help="只读回查任务卡引用的原文，或按锚点反查任务卡和知识定稿")
+    source = s.add_mutually_exclusive_group(required=True)
+    source.add_argument("id", nargs="?", metavar="CARD_ID")
+    source.add_argument("--ref", metavar="ANCHOR_ID")
+    s.add_argument("--context", type=trace_context_size, default=2, metavar="N",
+                   help=f"同线程前后各读 N 条（默认 2，0 仅看命中，最大 {TRACE_CONTEXT_MAX}）")
+    s.set_defaults(fn=cmd_trace)
 
     s = sp.add_parser("find", aliases=["list"], help="列出待跟进事项或找卡（搜头部/摘要/用户决定/注意事项/日志；支持 --domain / --owner / --tag / --all）", epilog="示例：python3 tools/tm.py find --domain net openclaw")
     s.add_argument("terms", nargs="*")
@@ -1783,6 +1944,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--strict", action="store_true")
     s.add_argument("--kb-root",help="按知识页 id 校验活跃和归档任务的 kb 引用")
     s.set_defaults(fn=cmd_check)
+
+    s = sp.add_parser("stale", help="只读复核静默事项和关联卡已完成的事项")
+    s.add_argument("--active-days", type=nonnegative_int, default=14)
+    s.add_argument("--waiting-days", type=nonnegative_int, default=14)
+    s.add_argument("--limit", type=nonnegative_int, default=5)
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_stale)
     return p
 
 
@@ -1820,9 +1988,17 @@ def main() -> None:
         protect_origin()
     try:
         args.fn(args)
+    except BrokenPipeError:
+        raise
     except (OSError, ValueError, KeyError) as error:
         die("无法完成，请核对本地文件与格式：" + type(error).__name__,2)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        try:
+            main()
+        finally:
+            sys.stdout.flush()
+    except BrokenPipeError:
+        close_broken_stdout()

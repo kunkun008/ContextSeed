@@ -12,7 +12,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(os.environ.get("TM_ROOT", Path(__file__).resolve().parent.parent)).resolve()
-sys.path.insert(0, str(ROOT / "tools"))
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import kb_lint
+import kb_locale
+import kb_sync  # noqa: E402
 import tm  # noqa: E402
 
 LANG_LINE_RE = re.compile(r"^- \*\*(?:语言约定|Language)\*\*[：:].*$", re.M)
@@ -29,6 +33,19 @@ DEMO_BUNDLES: list[tuple[str, str, set[str]]] = [
 ]
 
 
+KNOWLEDGE_CHOICES = {"": "off", "1": "off", "2": "cards", "3": "extended",
+                     "off": "off", "cards": "cards", "extended": "extended"}
+
+
+def ask_knowledge(lang: str) -> str:
+    print(kb_locale.t("setup_knowledge", lang))
+    while True:
+        choice = input(kb_locale.t("setup_knowledge_choice", lang)).strip().lower()
+        if choice in KNOWLEDGE_CHOICES:
+            return KNOWLEDGE_CHOICES[choice]
+        print(kb_locale.t("setup_knowledge_invalid", lang))
+
+
 def mask_url(url: str) -> str:
     return tm.SECRET_IN_URL.sub(r"\1***@", url)
 
@@ -37,14 +54,20 @@ def update_agents_language(lang: str) -> bool:
     p = ROOT / "AGENTS.md"
     if not p.exists():
         tm.die("找不到根目录 AGENTS.md。")
-    text = p.read_text(encoding="utf-8")
+    text = p.read_bytes().decode("utf-8")
+    newline = "\r\n" if "\r\n" in text else "\n"
     new_line = (
         f"- **语言约定**：一律使用 **{lang}** 回复用户并编写任务卡标题与正文"
         "（可通过 `tools/setup.py --lang \"<任意语言>\"` 随时修改）。目录名、文件名、卡号与元数据键名保持英文 ASCII。"
     )
-    updated = LANG_LINE_RE.sub(lambda _: new_line, text, count=1) if LANG_LINE_RE.search(text) else text.rstrip() + "\n" + new_line + "\n"
+    if LANG_LINE_RE.search(text):
+        updated = LANG_LINE_RE.sub(lambda match: new_line + ("\r" if match[0].endswith("\r") else ""),
+                                   text, count=1)
+    else:
+        separator = newline if text and not text.endswith(("\r", "\n")) else ""
+        updated = text + separator + new_line + newline
     if updated != text:
-        tm.atomic_write(p, updated)
+        kb_sync.atomic_bytes(p, updated.encode("utf-8"))
         return True
     return False
 
@@ -145,14 +168,139 @@ def configure_remote(detach_origin: bool, remote_url: str | None) -> None:
         print(f"⚠️ 提示：当前 origin 推送目标为 {', '.join(push_urls) or '未知'}；首次 sync 推送前请确认它是私有仓库，或用 --detach-origin / --remote 切换。")
 
 
+def update_gitignore(kb_root):
+    path = ROOT / ".gitignore"
+    if path.is_symlink():
+        tm.die(".gitignore 不能使用符号链接。", 2)
+    original = path.read_bytes().decode("utf-8") if path.exists() else ""
+    patterns = ["/knowledge/.agent-work/writer.lock", "/raw/"]
+    if kb_root is not None and kb_root.is_relative_to(ROOT):
+        relative = kb_root.relative_to(ROOT) / ".agent-work/writer.lock"
+        escaped = "".join("\\" + char if char in "[]*?\\ " else char
+                          for char in relative.as_posix())
+        patterns.append("/" + escaped)
+    existing = set(original.splitlines())
+    missing = list(dict.fromkeys(rule for rule in patterns if rule not in existing))
+    if not missing:
+        return False
+    newline = "\r\n" if "\r\n" in original else "\n"
+    separator = newline if original and not original.endswith(("\r", "\n")) else ""
+    content = original + separator + newline.join(missing) + newline
+    kb_sync.atomic_bytes(path, content.encode("utf-8"))
+    return True
+
+
+def real_tasks_exist():
+    demos = {ROOT / relative: (tid, builtin_notes) for tid, relative, builtin_notes in DEMO_BUNDLES}
+    for key, paths in tm.card_locations().items():
+        if not tm.CARD_ID_RE.fullmatch(key):
+            continue
+        for path in paths:
+            if path not in demos:
+                return True
+            tid, builtin_notes = demos[path]
+            if (hashlib.sha256(path.read_bytes()).hexdigest() != BUILTIN_HASH[path.name]
+                    or any(note.name not in builtin_notes for note in tm.inbox_notes(tid))):
+                return True
+    return False
+
+
+def ask_baseline(lang):
+    while True:
+        answer = input(kb_locale.t("setup_baseline", lang)).strip().lower()
+        if answer in ("", "是", "yes", "y"):
+            return True
+        if answer in ("否", "no", "n"):
+            return False
+        print(kb_locale.t("setup_baseline_invalid", lang))
+
+
+def short_identifier(value):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", value) or tm.scan_secrets(value):
+        raise argparse.ArgumentTypeError("请输入 1–64 位的来源或排除短标识，不得含凭据。")
+    return value
+
+
+def write_missing(path, text):
+    # Exclusive creation also protects a file created while setup was running.
+    try:
+        with path.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(text)
+    except FileExistsError:
+        if not path.is_file() or path.is_symlink():
+            raise
+
+
+def initialize_knowledge(root, locale):
+    name = lambda key: kb_locale.t("kb_" + key, locale)
+    home, catalog, archive = (name(key) for key in ("home", "catalog", "archive"))
+    about, communication = name("about"), name("communication")
+    pending, changelog = name("pending"), name("changelog")
+    today = tm.now_str()[:10]
+    pages = {
+        f"{home}.md": f"# {home}\n\n- [[{about}/{about}|{about}]]\n",
+        f"{changelog}.md": f"# {changelog}\n",
+        f"{pending}.md": f"# {pending}\n\n{name('pending_text')}\n",
+        "AGENTS.md": f"# AGENTS.md\n\n{name('rules')}\n",
+        f"{about}/{about}.md": (
+            f"---\ntype: map\nupdated: {today}\n---\n\n# {about}\n\n"
+            f"- [[{communication}]] · {name('communication_summary')}\n"
+        ),
+        f"{about}/{communication}.md": (
+            f"---\nsummary: {json.dumps(name('communication_summary'), ensure_ascii=False)}\n"
+            f"aliases: []\nstatus: current\nupdated: {today}\n---\n\n# {communication}\n"
+        ),
+    }
+    for folder in (about, archive):
+        kb_sync.safe_path(root, folder).mkdir(parents=True, exist_ok=True)
+    for relative, body in pages.items():
+        write_missing(kb_sync.safe_path(root, relative), body)
+    if not kb_sync.safe_path(root, catalog + ".md").exists():
+        kb_lint.audit(root, write=True, create_only=True)
+
+
+def append_knowledge_entry(root, locale, lang):
+    path = ROOT / "AGENTS.md"
+    original = path.read_bytes()
+    text = original.decode("utf-8")
+    relative = Path(os.path.relpath(root, ROOT)).as_posix() if root.anchor == ROOT.anchor else root.as_posix()
+    catalog = kb_locale.t("kb_catalog", locale)
+    existing = re.search(r"本机(?:个人)?知识库在|(?:本地|长期)知识(?:库)?在|for local knowledge|local knowledge base", text, re.I)
+    if "knowledge/" in text or f"{relative}/" in text or existing:
+        return False
+    newline = b"\r\n" if b"\r\n" in original else b"\n"
+    separator = newline if original and not original.endswith((b"\r", b"\n")) else b""
+    entry = kb_locale.t("setup_entry", lang, root=relative, index=catalog)
+    kb_sync.atomic_bytes(path, original + separator + entry.encode("utf-8") + newline)
+    return True
+
+
+def configure_obsidian(path):
+    existing = json.loads(path.read_bytes()) if path.exists() else {}
+    if not isinstance(existing, dict):
+        raise ValueError("Obsidian graph.json 须为 JSON 对象。")
+    desired = existing | {
+        "search": '-path:"档案/" -path:"Archive/" -file:AGENTS -file:目录 -file:Index '
+                  '-file:更新记录 -file:Changelog -file:待定 -file:Pending',
+        "hideUnresolved": True,
+    }
+    if desired != existing:
+        kb_sync.atomic_bytes(path, (json.dumps(desired, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="初始化工作记忆库（任意语言）、建首卡清示例或拼装独立岗位入口。")
     ap.add_argument("--yes", action="store_true")
     ap.add_argument("--lang", help="任意语言（如 简体中文、English、日本語、Español）")
     ap.add_argument("--actor", help="本机默认署名")
     ap.add_argument("--mode",choices=("solo","shared","roles"),help="单人、共享对话、固定岗位")
-    ap.add_argument("--knowledge",choices=("off","cards","extended"),help="关闭、仅卡、另加明确授权的摘录")
+    ap.add_argument("--knowledge",choices=("off","cards","extended"),help="关闭（首次默认）、仅从任务卡整理、另加长期授权的摘录")
     ap.add_argument("--kb-root",help="知识库目录，默认 knowledge")
+    ap.add_argument("--baseline-existing", action="store_true", help="开启知识库后记录存量任务卡基线")
+    ap.add_argument("--raw-source", action="append", type=short_identifier, help="原文来源白名单短标识，可重复")
+    ap.add_argument("--raw-exclude", action="append", type=short_identifier, help="原文排除短标识，可重复")
+    ap.add_argument("--review-cadence", choices=("session", "weekly", "manual"), help="整理频率偏好")
+    ap.add_argument("--obsidian", action="store_true", help="显式配置 Obsidian 图谱")
     ap.add_argument("--exclude",action="append",help="本机不允许记录的字面词，重复传入多个。不要传秘密。")
     ap.add_argument("--show",action="store_true",help="只读显示设置概况")
     ap.add_argument("--remote", help="配置私有 Git 远端地址")
@@ -192,53 +340,111 @@ def main() -> None:
 
     cfg = tm.settings()
     if args.show:
-        print(json.dumps({k:cfg.get(k) for k in ("language","default_actor","mode","knowledge","kb_root")} | {"configured":bool(cfg),"exclusions":len(cfg.get("exclude",[]))},ensure_ascii=False))
+        summary = {k: cfg.get(k) for k in ("language", "default_actor", "mode", "knowledge", "kb_root")}
+        summary.update(configured=bool(cfg), exclusions=len(cfg.get("exclude", [])),
+                       raw_sources=cfg.get("raw_sources", []), raw_exclude=cfg.get("raw_exclude", []),
+                       review_cadence=cfg.get("review_cadence", "session"))
+        print(json.dumps(summary, ensure_ascii=False))
         return
     lang = tm.one_line(args.lang or cfg.get("language","简体中文"),"语言")
     actor = tm.one_line(args.actor or cfg.get("default_actor","助手"),"署名")
+    knowledge = args.knowledge or cfg.get("knowledge")
     first_title, first_domain, first_next = args.first_title, args.first_domain, args.first_next
     detach_origin, remote_url = args.detach_origin, args.remote
+    baseline = args.baseline_existing
 
     if not args.yes and sys.stdin.isatty():
-        lang = input(f"AI 回复与任务卡正文使用什么语言 [默认 {lang}]：").strip() or lang
-        actor = input(f"本机默认署名 [默认 {actor}]：").strip() or actor
+        lang = input(kb_locale.t("setup_language", lang, default=lang)).strip() or lang
+        actor = input(kb_locale.t("setup_actor", lang, default=actor)).strip() or actor
+        if knowledge is None:
+            knowledge = ask_knowledge(lang)
+        if (not baseline and cfg.get("knowledge", "off") == "off"
+                and knowledge in ("cards", "extended") and real_tasks_exist()):
+            baseline = ask_baseline(lang)
         if tm.in_git_repo() and not detach_origin and not remote_url:
             cur_r = tm.run_git("remote", "get-url", "--push", "--all", "origin")
             if cur_r.returncode == 0:
                 shown = ", ".join(mask_url(u.strip()) for u in cur_r.stdout.splitlines() if u.strip())
-                ch = input(f"当前 origin 推送目标为 {shown}；输入私有仓库地址，填 local 切纯本机，或回车跳过：").strip()
+                ch = input(kb_locale.t("setup_remote", lang, remote=shown)).strip()
                 if ch.lower() == "local":
                     detach_origin = True
                 elif ch:
                     remote_url = ch
         if not first_title:
-            first_title = input("现在手头有哪件事想先记下来？（填标题建首卡并清示例，留空跳过）：").strip()
+            first_title = input(kb_locale.t("setup_first", lang)).strip()
             if first_title:
-                first_domain = input(f"领域名（英文小写）[默认 {first_domain}]：").strip() or first_domain
-                first_next = input(f"下一步是什么？[默认 {first_next}]：").strip() or first_next
+                first_domain = input(kb_locale.t("setup_domain", lang, default=first_domain)).strip() or first_domain
+                first_next = input(kb_locale.t("setup_next", lang, default=first_next)).strip() or first_next
 
+    knowledge_unasked = knowledge is None
+    knowledge = knowledge or "off"
     cfg.update(language=tm.one_line(lang,"语言"), default_actor=tm.one_line(actor,"署名"),
-               mode=args.mode or cfg.get("mode","solo"), knowledge=args.knowledge or cfg.get("knowledge","off"),
+               mode=args.mode or cfg.get("mode","solo"), knowledge=knowledge,
                kb_root=args.kb_root or cfg.get("kb_root","knowledge"))
+    cfg["review_cadence"] = args.review_cadence or cfg.get("review_cadence", "session")
+    for key, values in (("raw_sources", args.raw_source), ("raw_exclude", args.raw_exclude)):
+        if values is not None:
+            cfg[key] = list(dict.fromkeys(values))
     if args.exclude is not None:
         cfg["exclude"] = [tm.one_line(x,"禁记词") for x in args.exclude]
     if tm.scan_secrets(json.dumps(cfg,ensure_ascii=False)):
         tm.die("设置不能含凭据。",2)
+    kb_root = None
+    if cfg["knowledge"] != "off":
+        try:
+            configured = ROOT / cfg["kb_root"]
+            if any(path.is_symlink() for path in (configured, *configured.parents)):
+                raise ValueError("知识库路径不能使用符号链接。")
+            kb_root = kb_sync.knowledge_root(ROOT, cfg["kb_root"])
+            if kb_root == ROOT:
+                raise ValueError("知识库须使用独立目录。")
+        except ValueError as exc:
+            tm.die(str(exc), 2)
     tm.verify_entry_mirrors()
     configure_remote(detach_origin, remote_url)
     tm.protect_origin()
     with tm.repo_lock():
         tm.verify_entry_mirrors()
+        agents_changed = False
+        if kb_root is not None:
+            try:
+                locale = kb_locale.layout_locale(kb_root, lang)
+                graph = kb_sync.safe_path(kb_root, ".obsidian/graph.json") if args.obsidian else None
+                cursor = kb_sync.safe_path(ROOT, "raw/cursors.json") if knowledge == "extended" else None
+                with kb_sync.writer_lock(kb_root, tm.repo_lock):
+                    initialize_knowledge(kb_root, locale)
+                    if graph is not None:
+                        configure_obsidian(graph)
+                    if cursor is not None:
+                        cursor.parent.mkdir(exist_ok=True)
+                        write_missing(cursor, '{"format": 1, "sources": {}}\n')
+                    if baseline:
+                        import context
+                        history = kb_sync.safe_path(kb_root, ".agent-work/history.json")
+                        context.process(argparse.Namespace(cmd="collect", active_only=False, since=None,
+                                                           baseline=True, feed_events=(), feed=None), history)
+                if not (ROOT / "AGENTS.md").exists():
+                    write_missing(ROOT / "AGENTS.md", "# AGENTS.md\n")
+                    agents_changed = True
+            except (ValueError, KeyError, TypeError, OSError) as exc:
+                tm.die("知识库初始化失败，请核对路径和数据格式：" + type(exc).__name__, 2)
+        ignore_changed = update_gitignore(kb_root)
         tm.atomic_write(tm.LOCAL_CFG, json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
-        agents_changed = update_agents_language(lang)
+        agents_changed = update_agents_language(lang) or agents_changed
+        if kb_root is not None:
+            agents_changed = append_knowledge_entry(kb_root, locale, lang) or agents_changed
         mirrors, idx_paths = tm.sync_entry_mirrors(args.gemini_entry), tm.rebuild_indexes()
         if tm.in_git_repo():
             to_commit = [*idx_paths, *mirrors, *([ROOT / "AGENTS.md"] if agents_changed else [])]
+            if ignore_changed:
+                to_commit.append(ROOT / ".gitignore")
             tm.git_commit_paths(f"setup: configure language ({lang}), indexes, and mirrors", to_commit)
 
     print(f"✓ 已初始化（language={lang}, default_actor={actor}），同步入口镜像并重建索引。")
     if agents_changed:
         print("已更新工作区入口。")
+    if knowledge_unasked:
+        print("知识库整理：未指定，已按默认关闭，任务记录不受影响。若还没问过使用者，请按 SETUP.md 的「知识库怎么问」说明三种选择，得到同意后再开启。")
     if cfg["mode"]=="shared":
         print("共享对话建卡通常省略 --owner，除非使用者指定固定负责人。")
     print("配置完成后，请核对同一条消息中的跟进、决定与灵感。先 find 查重，需要等待回复可 new --status waiting，留待以后用 new --idea 或 --todo。只读或禁记时不写。")

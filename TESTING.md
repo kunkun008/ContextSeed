@@ -84,3 +84,11 @@
 
 ## 真实反馈回归
 在未改动的源码副本执行上面的验收命令。测试集中包含署名、历史路径、等待与关联、月度边界和入口保护。新增真实问题时先添加失败用例，再修复，并从发布包重新执行。无法自动判断的意图与环境见 [人工场景](tests/real_scenarios.md)，自动通过不表示人工通过。用自己的工作库时只读检查，避免直接在其中运行合成验收。
+
+## v2.2.0-rc.1 新增测试与核验范围
+在 RC6 原有测试（`test_flow.py`、`test_interview.py`、`test_release.py`、`test_real_regression.py`、`test_new_actor.py`、`field.py`、`rehearsal.py`、`acceptance.py`）基础上，本版新增并纳入 `unittest discover` 的脱敏自动化测试包括：
+
+- `tests/test_brand.py`：模板仓防误推（同时拦截 `agent-work` 与 `ContextSeed`）及 `tm.py --version` 与 `VERSION` 一致性回归。
+- `tests/test_setup_knowledge.py` 与 `tests/test_v22_setup_and_raw.py`：`setup.py` 默认关闭知识功能、短页+档案起手骨架、不覆盖已有手写笔记、`--baseline-existing`、`--raw-source`/`--raw-exclude`、`--review-cadence`、`--obsidian` 增量合并、`tm.py trace` 上下文窗口与防逃逸围栏、以及 `adapters/export_openmausbot.py` 隐私过滤与幂等导出。
+- `tests/test_v22_core.py`、`tests/test_v22_dryrun_regressions.py`、`tests/test_v22_safety_locale.py`、`tests/test_v22_scenarios.py`：实体规范名与别名消歧、受管块安全写回与移动跟随、`context.py add --append` 防覆盖、`sync --lint --note`、`<private>` 闭环过滤与动态围栏、`tm.py stale` 沉默项目复核及中英双语输出。
+
