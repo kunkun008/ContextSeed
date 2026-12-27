@@ -853,7 +853,7 @@ def append_knowledge_entry(root, locale, lang):
 OBSIDIAN_PLUGIN = "category-graph"
 
 
-def configure_obsidian(path):
+def configure_obsidian(path, keep_search=False):
     existing = json.loads(path.read_bytes()) if path.exists() else {}
     if not isinstance(existing, dict):
         raise ValueError("Obsidian graph.json 须为 JSON 对象。")
@@ -862,25 +862,46 @@ def configure_obsidian(path):
                   '-file:更新记录 -file:Changelog -file:待定 -file:Pending',
         "hideUnresolved": True,
     }
+    if keep_search and existing.get("search"):  # Installed by default, so the user's own filter stays.
+        return
     if desired != existing:
         kb_sync.atomic_bytes(path, (json.dumps(desired, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
 
 
-def install_obsidian_plugin(kb_root):
-    """把图谱分堆插件放进知识库并启用；别的插件和它们的设置不动。"""
+def install_obsidian_plugin(kb_root, by_default=False):
+    """把图谱分堆插件放进知识库并启用；别的插件和它们的设置不动。返回有没有改动。
+    默认安装时，用户自己关掉的插件只更新，不重新打开。"""
     listing = kb_sync.safe_path(kb_root, ".obsidian/community-plugins.json")
     enabled = json.loads(listing.read_bytes()) if listing.exists() else []
     if not isinstance(enabled, list):
         raise ValueError("Obsidian community-plugins.json 须为 JSON 列表。")
+    turned_off = (by_default and OBSIDIAN_PLUGIN not in enabled
+                  and kb_sync.safe_path(kb_root, f".obsidian/plugins/{OBSIDIAN_PLUGIN}/manifest.json").exists())
+    changed = False
     for name in ("manifest.json", "main.js"):
         source = (Path(__file__).resolve().parent / "obsidian" / OBSIDIAN_PLUGIN / name).read_bytes()
         target = kb_sync.safe_path(kb_root, f".obsidian/plugins/{OBSIDIAN_PLUGIN}/{name}")
         if not target.exists() or target.read_bytes() != source:
             target.parent.mkdir(parents=True, exist_ok=True)
             kb_sync.atomic_bytes(target, source)
-    if OBSIDIAN_PLUGIN not in enabled:
+            changed = True
+    if OBSIDIAN_PLUGIN not in enabled and not turned_off:
         kb_sync.atomic_bytes(listing, (json.dumps(enabled + [OBSIDIAN_PLUGIN], ensure_ascii=False, indent=2)
                                        + "\n").encode("utf-8"))
+        changed = True
+    return changed
+
+
+def set_up_obsidian(kb_root, asked):
+    """开了知识库就默认装。用户没点名要时，装不上只提醒，不挡住安装。"""
+    try:
+        graph = kb_sync.safe_path(kb_root, ".obsidian/graph.json")
+        configure_obsidian(graph, keep_search=not asked)
+        return "setup_obsidian_ready" if install_obsidian_plugin(kb_root, by_default=not asked) else None
+    except (ValueError, TypeError, OSError):
+        if asked:
+            raise
+        return "setup_obsidian_skipped"
 
 
 def main() -> None:
@@ -901,7 +922,8 @@ def main() -> None:
     ap.add_argument("--raw-since", metavar="日期", help="配合 --raw-auto：从哪天的对话开始存，默认从现在起")
     ap.add_argument("--raw-review-since", metavar="日期", help="配合 --raw-auto：更早的只存不核对，适合以前已经整理过的")
     ap.add_argument("--review-cadence", choices=("session", "weekly", "manual"), help="整理频率偏好")
-    ap.add_argument("--obsidian", action="store_true", help="配置 Obsidian 图谱，并装上按类别分堆、上色的插件")
+    ap.add_argument("--obsidian", action=argparse.BooleanOptionalAction, default=None,
+                    help="Obsidian 图谱按类别分堆、上色的插件：开了知识库就默认装，--no-obsidian 以后都不装")
     ap.add_argument("--exclude",action="append",help="本机不允许记录的字面词，重复传入多个。不要传秘密。")
     ap.add_argument("--show",action="store_true",help="只读显示设置概况")
     ap.add_argument("--remote", help="配置私有 Git 远端地址")
@@ -1006,7 +1028,7 @@ def main() -> None:
                        raw=cfg.get("raw", "off"), exclusions=len(cfg.get("exclude", [])),
                        raw_sources=cfg.get("raw_sources", []), raw_exclude=cfg.get("raw_exclude", []),
                        raw_auto=cfg.get("raw_auto", {}), knowledge_git=bool(tm.knowledge_in_git()),
-                       review_cadence=cfg.get("review_cadence", "session"))
+                       review_cadence=cfg.get("review_cadence", "session"), obsidian=cfg.get("obsidian", True))
         print(json.dumps(summary, ensure_ascii=False))
         return
     lang = tm.one_line(args.lang or cfg.get("language","简体中文"),"语言")
@@ -1081,6 +1103,8 @@ def main() -> None:
         cfg["files"] = files
     if args.archive_dir is not None:
         cfg["archive_dir"] = archive_folder(args.archive_dir)
+    if args.obsidian is not None:
+        cfg["obsidian"] = args.obsidian
     cfg["review_cadence"] = args.review_cadence or cfg.get("review_cadence", "session")
     for key, values in (("raw_sources", args.raw_source), ("raw_exclude", args.raw_exclude)):
         if values is not None:
@@ -1112,16 +1136,14 @@ def main() -> None:
     tm.protect_origin()
     with tm.repo_lock():
         tm.verify_entry_mirrors()
-        agents_changed = False
+        agents_changed, obsidian_note = False, None
         if kb_root is not None:
             try:
                 locale = kb_locale.layout_locale(kb_root, lang)
-                graph = kb_sync.safe_path(kb_root, ".obsidian/graph.json") if args.obsidian else None
                 with kb_sync.writer_lock(kb_root, tm.repo_lock):
                     initialize_knowledge(kb_root, locale)
-                    if graph is not None:
-                        configure_obsidian(graph)
-                        install_obsidian_plugin(kb_root)
+                    if cfg.get("obsidian", True):
+                        obsidian_note = set_up_obsidian(kb_root, bool(args.obsidian))
                     if baseline:
                         import context
                         history = kb_sync.safe_path(kb_root, ".agent-work/history.json")
@@ -1155,6 +1177,8 @@ def main() -> None:
     print(f"✓ 已初始化（language={lang}, default_actor={actor}），同步入口镜像并重建索引。")
     if agents_changed:
         print("已更新工作区入口。")
+    if obsidian_note:
+        print(kb_locale.t(obsidian_note, lang, root=kb_root.name))
     if first_setup and args.yes and (args.knowledge is None or args.raw is None):
         if args.knowledge is None:
             print(kb_locale.t("setup_knowledge_default", lang))

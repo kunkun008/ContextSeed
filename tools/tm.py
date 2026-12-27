@@ -1699,6 +1699,23 @@ def tree_files(top: Path) -> dict[str, tuple[int, int]] | None:
     return found
 
 
+def removable(top: Path) -> bool:
+    """Whether this account may delete a path. Checked before copying, so a refused delete never leaves two copies."""
+    real = os.access in os.supports_effective_ids
+    folders = [top.parent, *([Path(d) for d, _, _ in os.walk(top)] if top.is_dir() else [])]
+    if not all(os.access(folder, os.W_OK | os.X_OK, effective_ids=real) for folder in folders):
+        return False
+    if os.name == "nt":  # Windows refuses to delete read-only files.
+        return all(os.access(path, os.W_OK) for path in ([top] if top.is_file() else top.rglob("*")))
+    for folder in folders:  # In a sticky folder only the owner may delete.
+        info = folder.stat()
+        if info.st_mode & stat.S_ISVTX and os.geteuid() not in (0, info.st_uid):
+            entries = [top] if folder == top.parent else folder.iterdir()
+            if any(path.lstat().st_uid != os.geteuid() for path in entries):
+                return False
+    return True
+
+
 def file_digest(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -1751,6 +1768,8 @@ def archive_plan(days: int, only: list[str]) -> tuple[list[dict], list[str]]:
                 reason = reason or "里面有链接或特殊文件"
             elif not only and any(mtime / 1e9 >= before.timestamp() for _, mtime in files.values()):
                 reason = f"{days} 天内还改过"
+            elif not removable(top):
+                reason = "当前账号没有权限删原件，归档后会留下两份"
         if reason:
             stay.append(f"{raw}：{reason}")
         else:
@@ -1826,7 +1845,7 @@ def cmd_archive_files(a: argparse.Namespace) -> None:
                 die(f"{raw} 在归档途中变了，原件没动，请重新运行。", 3)
             with (month / "SHA256SUMS").open("a", encoding="utf-8", newline="\n") as stream:
                 stream.writelines(f"{digest}  {raw if name == '.' else raw + '/' + name}\n" for name, digest in sums.items())
-            changed = []
+            changed, pending = [], f"原件待删 {secrets.token_hex(4)}"
             for tid in row["cards"]:
                 path, head, title_line, sections = load_card(tid)
                 old, rows = path.read_text(encoding="utf-8"), {}
@@ -1834,22 +1853,29 @@ def cmd_archive_files(a: argparse.Namespace) -> None:
                     rows[target.as_posix() + other[len(raw):] if inside(other, raw) and cells[1].endswith("仅在 " + DEVICE) else other] = cells
                 sections["成品"] = "\n".join("- " + "｜".join([p, *cells]) for p, cells in rows.items())
                 sections["日志"] = (sections.get("日志", "") + f"\n- {now_str()} {who}：成品归档 {raw} → {target.as_posix()}"
-                                  f"（{len(sums)} 个文件，{human_size(row['size'])}，已逐个核对，原件已删）· 授权：{source}").strip()
+                                  f"（{len(sums)} 个文件，{human_size(row['size'])}，已逐个核对，{pending}）· 授权：{source}").strip()
                 text = dump_card(head, title_line, sections)
                 refuse_card(text, old, tid)
                 parse_card(text, tid)
                 changed.append((path, text))
+            # The cards point at the verified copy first and only say "deleted" once that is true.
             for path, text in changed:
-                atomic_write(path, text)
-            git_commit_paths(f"archive-files {raw} by {who}", [*(path for path, _ in changed), *rebuild_indexes()], auto_push=True)
-            origin = ROOT / raw
+                atomic_write(path, text.replace(pending, "原件待删"))
+            origin, failed = ROOT / raw, ""
             try:
                 shutil.rmtree(origin) if origin.is_dir() else origin.unlink()
             except OSError as exc:
-                die(f"已归档到 {target}，但原件没删干净：{raw}（{type(exc).__name__}）。请手动核对后再删。", 3)
+                failed = type(exc).__name__
+            for path, text in changed:
+                atomic_write(path, text.replace(pending, "原件没删干净，需手动核对后再删" if failed else "原件已删"))
+            git_commit_paths(f"archive-files {raw} by {who}", [*(path for path, _ in changed), *rebuild_indexes()], auto_push=True)
+            if failed:
+                die(f"已归档到 {target}，但原件没删干净：{raw}（{failed}）。请手动核对后再删。", 3)
         moved += row["size"]
         print(f"已归档：{raw} → {target}（{human_size(row['size'])}）")
-    print(f"完成 {len(plan)} 项，腾出 {human_size(moved)}。归档的只有这一份，重要的请另外备份。")
+    if a.paths and stay:
+        print("没有归档的：\n" + "\n".join("- " + line for line in stay))
+    print(f"完成 {len(plan)} 项，移走 {human_size(moved)}。归档的只有这一份，重要的请另外备份。")
 
 
 def trace_context_size(value: str) -> int:

@@ -60,7 +60,7 @@ class SetupExtensions(WorkspaceTest):
     def assert_layout(self, lang, home, index, changelog, pending, about, communication, archive):
         self.setup_cli("--knowledge", "cards", "--lang", lang)
         overview = "全局速览.md" if home.startswith("首页") or index == "目录.md" else "Overview.md"
-        expected = {home, index, changelog, pending, overview, "AGENTS.md", about, archive, ".agent-work"}
+        expected = {home, index, changelog, pending, overview, "AGENTS.md", about, archive, ".agent-work", ".obsidian"}
         self.assertEqual({p.name for p in self.kb.iterdir()}, expected)
         self.assertTrue((self.kb / about / communication).is_file())
         self.assertTrue((self.kb / archive).is_dir())
@@ -75,7 +75,7 @@ class SetupExtensions(WorkspaceTest):
         before = entry.read_bytes()
         self.setup_cli()
         self.assertEqual(entry.read_bytes(), before)
-        self.assertFalse((self.kb / ".obsidian").exists())
+        self.assertEqual(json.loads((self.kb / ".obsidian/community-plugins.json").read_bytes()), ["category-graph"])
         self.assertFalse((self.root / "raw").exists())
 
     def test_chinese_layout(self):
@@ -204,6 +204,39 @@ class SetupExtensions(WorkspaceTest):
         before = (cursor.read_bytes(), graph.read_bytes())
         self.setup_cli()
         self.assertEqual((cursor.read_bytes(), graph.read_bytes()), before)
+
+    def test_graph_plugin_comes_with_the_knowledge_base_unless_declined(self):
+        off = self.setup_cli("--knowledge", "cards", "--no-obsidian")
+        self.assertFalse((self.kb / ".obsidian").exists())
+        self.assertNotIn("Obsidian", off.stdout)
+        self.setup_cli()
+        self.assertFalse((self.kb / ".obsidian").exists())
+        self.assertFalse(json.loads(self.run_cli("setup.py", "--show").stdout)["obsidian"])
+        self.assertIn("信任作者并启用插件", self.setup_cli("--obsidian").stdout)
+        self.assertTrue((self.kb / ".obsidian/plugins/category-graph/main.js").is_file())
+        self.assertNotIn("Obsidian", self.setup_cli().stdout)
+
+    def test_default_install_keeps_the_users_filter_and_a_plugin_they_turned_off(self):
+        graph = self.write("knowledge/.obsidian/graph.json", '{"search":"mine","hideUnresolved":false}')
+        self.setup_cli("--knowledge", "cards")
+        self.assertEqual(json.loads(graph.read_bytes()), {"search": "mine", "hideUnresolved": False})
+        listing = self.kb / ".obsidian/community-plugins.json"
+        main = self.kb / ".obsidian/plugins/category-graph/main.js"
+        listing.write_text("[]", encoding="utf-8")
+        main.write_text("old", encoding="utf-8")
+        self.setup_cli()
+        self.assertEqual(json.loads(listing.read_bytes()), [])
+        self.assertNotEqual(main.read_text(encoding="utf-8"), "old")
+        self.setup_cli("--obsidian")
+        self.assertEqual(json.loads(listing.read_bytes()), ["category-graph"])
+
+    def test_unreadable_obsidian_settings_do_not_block_the_default_setup(self):
+        listing = self.write("knowledge/.obsidian/community-plugins.json", "{broken")
+        result = self.setup_cli("--knowledge", "cards")
+        self.assertIn("图谱插件没装上", result.stdout)
+        self.assertEqual(listing.read_text(encoding="utf-8"), "{broken")
+        self.assertTrue((self.kb / "首页.md").is_file())
+        self.run_cli("setup.py", "--yes", "--obsidian", code=2)
 
     def test_invalid_identifiers_and_symlink_graph_rejected(self):
         suspect = "ghp_" + "x" * 24

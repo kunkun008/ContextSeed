@@ -89,7 +89,7 @@ You talk as usual and learn no commands. The assistants do the recording and the
 
 ![The knowledge base opened in Obsidian: a short page on the left, links between pages on the right. Fictional content](docs/images/obsidian.png)
 
-You can open and edit everything in Obsidian or any text editor. The coloured groups come from a small bundled plugin: ask your assistant to "install the Obsidian graph plugin".
+You can open and edit everything in Obsidian or any text editor. The coloured groups come from a small bundled plugin, installed along with the knowledge base. The first time you open it in Obsidian, choose to trust the author and enable plugins.
 
 The [design notes](docs/DESIGN.md) explain what is behind this without any code: why there are two separate stores, how assistants read a little first and more only when needed, and how outdated content is kept from overwriting newer progress.
 

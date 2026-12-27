@@ -318,7 +318,7 @@ class LocaleStrings(unittest.TestCase):
             "setup_scope_choice", "setup_scope_invalid", "setup_scope_local", "setup_scope_project",
             "setup_scope_global", "setup_scope_confirm", "setup_external_entry",
             "setup_files", "setup_files_choice", "setup_files_invalid", "setup_files_together", "setup_files_free",
-            "setup_files_confirm", "setup_files_refresh", "setup_entry_files", "setup_entry_name",
+            "setup_files_confirm", "setup_files_refresh", "setup_obsidian_ready", "setup_obsidian_skipped", "setup_entry_files", "setup_entry_name",
             "setup_entry_attached", "setup_entry_removed", "setup_entry_missing",
             "setup_language", "setup_actor", "setup_remote", "setup_first", "setup_domain",
             "setup_next", "setup_baseline", "setup_baseline_invalid", "setup_entry",

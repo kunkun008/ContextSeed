@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import unittest
 
@@ -150,6 +151,43 @@ class Archive(DeviceTest):
         self.tm(self.a, "archive-files", "bots/甲/没做完", code=2)
         self.assertIn("完成 1 项", self.tm(self.a, "archive-files", "bots/甲/刚做完", *OK))
         self.assertTrue(linked)
+
+    @unittest.skipUnless(hasattr(os, "geteuid") and os.geteuid(), "root can delete anything")
+    def test_originals_that_cannot_be_deleted_are_never_copied(self):
+        tid = self.finished()
+        for locked in ("bots/甲", "bots/甲/短片/素材"):
+            with self.subTest(locked=locked):
+                (self.a / locked).chmod(0o555)
+                try:
+                    self.assertIn("没有权限删原件", self.tm(self.a, "archive-files"))
+                    text = self.tm(self.a, "archive-files", "bots/甲/短片", *OK)
+                finally:
+                    (self.a / locked).chmod(0o755)
+                self.assertIn("没有权限删原件", text)
+                self.assertIn("完成 0 项", text)
+                self.assertFalse(list(self.disk.iterdir()))
+                self.assertNotIn("原件已删", self.tm(self.a, "brief", tid, "--full"))
+        self.assertIn("完成 1 项", self.tm(self.a, "archive-files", *OK))
+        self.assertIn("原件已删）", self.tm(self.a, "brief", tid, "--full"))
+
+    def test_a_delete_that_fails_midway_is_not_recorded_as_done(self):
+        tid = self.finished()
+        code = ("import shutil, sys\n"
+                f"sys.path.insert(0, {str(BASE / 'tools')!r})\n"
+                "import tm\n"
+                "def refuse(path, *a, **k):\n    raise PermissionError(path)\n"
+                "shutil.rmtree = refuse\n"
+                f"sys.argv = ['tm.py', 'archive-files', *{list(OK)!r}]\n"
+                "tm.main()\n")
+        result = subprocess.run([sys.executable, "-c", code], cwd=self.a, env={**self.env, "TM_ROOT": str(self.a)},
+                                capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertIn("没删干净", result.stderr)
+        brief = self.tm(self.a, "brief", tid, "--full")
+        self.assertIn("原件没删干净", brief)
+        self.assertNotIn("原件已删", brief)
+        self.assertIn(self.moved("bots/甲/短片").as_posix(), brief)
+        self.assertEqual(self.git(self.a, "status", "--porcelain", "tasks").strip(), "")
 
     def test_a_different_copy_in_the_archive_stops_before_deleting(self):
         self.finished()
