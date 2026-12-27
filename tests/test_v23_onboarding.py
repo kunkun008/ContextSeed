@@ -14,7 +14,7 @@ from test_v22_setup_and_raw import BASE, WorkspaceTest  # noqa: E402
 
 
 class Onboarding(WorkspaceTest):
-    CORE = ("--knowledge", "cards", "--raw", "on", "--entry-scope", "global")
+    CORE = ("--knowledge", "cards", "--raw", "on", "--entry-scope", "global", "--files", "free")
 
     def show(self, env=None):
         return json.loads(self.run_cli("setup.py", "--show", env=env).stdout)
@@ -54,10 +54,10 @@ class Onboarding(WorkspaceTest):
 
     def test_unanswered_core_choices_stay_open_until_given(self):
         self.setup_cli()
-        self.assertEqual(self.show()["ask_before_setup"], ["knowledge", "raw", "entry_scope"])
+        self.assertEqual(self.show()["ask_before_setup"], ["knowledge", "raw", "entry_scope", "files"])
         self.setup_cli("--knowledge", "cards")
-        self.assertEqual(self.show()["ask_before_setup"], ["raw", "entry_scope"])
-        self.setup_cli("--raw", "off")
+        self.assertEqual(self.show()["ask_before_setup"], ["raw", "entry_scope", "files"])
+        self.setup_cli("--raw", "off", "--files", "together")
         self.assertIn("entry_scope", self.run_cli("setup.py", "--verify", code=1).stdout)
         soul = self.write("bot/SOUL.md", "")
         self.run_cli("setup.py", "--attach-entry", str(soul), "--entry-scope", "global")

@@ -123,7 +123,7 @@ class LongTrace(WorkspaceTest):
 
 class HookCheck(WorkspaceTest):
     def test_a_codex_hook_without_the_size_limit_is_out_of_date(self):
-        self.setup_cli("--knowledge", "cards", "--raw", "off", "--entry-scope", "global")
+        self.setup_cli("--knowledge", "cards", "--raw", "off", "--entry-scope", "global", "--files", "free")
         target = self.root / "codex/hooks.json"
         target.parent.mkdir()
         self.run_cli("setup.py", "--attach-hook", str(target))

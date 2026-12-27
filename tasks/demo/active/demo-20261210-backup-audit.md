@@ -9,6 +9,7 @@ updated: 2026-12-10 09:00 运维示例
 kb: none
 settle: pending
 tags: demo, backup, nas
+docs: plan=docs/demo-20261210-backup-audit/plan.md
 ---
 # 家庭 NAS 夜间加密备份演练（示例标准卡）
 
@@ -16,7 +17,9 @@ tags: demo, backup, nas
 - 目标：确认夜间加密备份完整落盘，并验证异地副本可按需恢复。
 - 现状：本地快照校验已通过；异地恢复演练待执行。
 - 阻塞：无
-- 产物：无
+
+## 成品
+- bots/demo/restore-checklist.md｜恢复演练检查表｜随库同步｜2026-12-10 运维示例
 
 ## 用户决定
 - [1] 2026-12-09 21:10 运维示例：“保留 14 份日快照和 4 份周快照，归档相册绝不自动清理” — 用户聊天

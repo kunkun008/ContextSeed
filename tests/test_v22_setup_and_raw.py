@@ -101,9 +101,9 @@ class SetupExtensions(WorkspaceTest):
         show = json.loads(self.run_cli("setup.py", "--show").stdout)
         self.assertEqual(self.snapshot(), before)
         self.assertFalse(show["configured"])
-        self.assertEqual(show["ask_before_setup"], ["knowledge", "raw", "entry_scope"])
+        self.assertEqual(show["ask_before_setup"], ["knowledge", "raw", "entry_scope", "files"])
         self.assertEqual(show["raw"], "off")
-        result = self.setup_cli("--knowledge", "off", "--raw", "on", "--entry-scope", "local")
+        result = self.setup_cli("--knowledge", "off", "--raw", "on", "--entry-scope", "local", "--files", "free")
         self.assertNotIn("如果还没问过用户", result.stdout)
         show = json.loads(self.run_cli("setup.py", "--show").stdout)
         self.assertTrue(show["configured"])
@@ -219,7 +219,7 @@ class SetupExtensions(WorkspaceTest):
         self.new_card("old")
         master, slave = pty.openpty()
         try:
-            os.write(master, b"\n\n2\n1\n\n\n\n")
+            os.write(master, b"\n\n2\n1\n\n\n\n\n")
             result = self.run_cli("setup.py", "--lang", "English", stdin=slave)
         finally:
             os.close(master)
@@ -237,7 +237,7 @@ class ExternalEntry(WorkspaceTest):
 
     def setUp(self):
         super().setUp()
-        self.setup_cli("--knowledge", "off", "--raw", "off", "--entry-scope", "local")
+        self.setup_cli("--knowledge", "off", "--raw", "off", "--entry-scope", "local", "--files", "free")
 
     def show(self):
         return json.loads(self.run_cli("setup.py", "--show").stdout)

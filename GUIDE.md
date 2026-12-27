@@ -37,7 +37,7 @@
 
     python3 tools/tm.py new --light --status waiting --domain show --slug episode-eight --title "第八集等回音" --next "等导演回复" --source script.md
     python3 tools/tm.py close ID --expect-version SHA --status parked
-    python3 tools/tm.py close ID --expect-version SHA --done --summary "已收回复，核对通过，成稿在 artifacts/show/"
+    python3 tools/tm.py close ID --expect-version SHA --done --summary "已收回复，核对通过，成稿在 bots/编剧/第八集/"
 
 省略 `--light` 开标准卡。摘要写当前情况，下一步用 `--next` 单独维护。解除搁置须明确下一步。`waiting` 表示等用户或外部反馈，下一步写清等待对象，`parked` 和「暂停」都表示搁置，不在当前行动队列。历史步骤用 `brief ID --full` 查看。`--cancel` 取消，`--done` 完成，未读留言未处理不能归档。结案说明需给出做法、证据、剩余不确定项和产物位置。用 `--settle` 可标注沉淀状态，增量整理也覆盖未标注卡。
 
@@ -51,6 +51,18 @@
 **文档**分四类：调研（比较了什么、选哪个）、方案（打算怎么做）、排障（什么问题、怎么解决）、记录（讨论、想法和其他，拿不准就放这里）。每张卡每类只留一份，已有就给出原文件，没有才新建，默认放在 `docs/卡号/`。写法不限。`--file` 用来登记已有文件或指定位置。`brief` 会列出文档，写卡、留言、结案和 `sync` 都会一并提交文档，登记的文件放在 `bots/` 里也一样。放在其他被 Git 忽略的地方就不会同步。不想离开本机的内容不要登记成文档，用 `out ID 路径 --private`。关键结论仍写在卡上。
 
 **成品**是做出来的文件、文件夹或网址，用 `out` 登记，`brief` 会列出它在哪、同步没有。不写路径就列出已登记的。512 KB 以内的文本会随卡提交，跟着仓库同步，放在被 Git 忽略的 `bots/` 里也一样；图片、大文件和文件夹只登记位置。个人记录、内部地址这类不想离开本机的，登记时就加 `--private`，同步过以后再改，旧版本仍在仓库历史里。`--remove` 取消登记、不删文件。
+
+**放在哪里**看安装时的选择，`start` 会写明。选了集中放，文档在 `docs/卡号/`，成品在 `bots/<岗位短名或署名>/`。没选或选了不集中，就留在原处只登记路径。两种情况下，代码仓库和工具固定的输出位置都不动。
+
+### 归档做完很久的成品
+
+    python3 tools/setup.py --yes --archive-dir /另一块盘/归档
+    python3 tools/tm.py archive-files
+    python3 tools/tm.py archive-files --run --as 运维示例 --authorized "本人同意归档，访谈6"
+
+第二条只列清单，不动文件。列入的是 `bots/`（和旧的 `artifacts/`）里登记过、只在本机、所属的卡都已结案满 30 天、期间没再改动的成品。没做完的任务还在用的、里面有文档或随库同步文件的，都不会列入，并写明原因。天数用 `--days` 改，写上路径就只处理那几项、不看天数。没登记的文件不会动，先用 `out` 登记。
+
+加 `--run` 才真的归档：复制到 `归档目录/年-月/原路径`，逐个核对校验值，把卡上的位置改成新的，再删原件。中途对不上就停，原件不动。校验值存在同一个月份目录的 `SHA256SUMS`，以后可以用 `sha256sum -c SHA256SUMS` 复查。归档后只剩那一份，重要的请另外备份。要拿回来用，就复制回 `bots/` 重新登记。
 
 ## 更正与跨岗更新
 
@@ -152,7 +164,7 @@
 
 ## Command reference in English
 
-Run `start` once per conversation for the overview, current work and the knowledge index. `find TERM` searches cards, their documents and the knowledge base, and `find --raw TERM` searches exported chats. Cards come first, best matches on top: 8 in detail, 10 more by title, then the total. Add `--full` to show them all. When a card matches, knowledge pages are only named. Use `find --all TERM` for history, `brief ID` for current decisions and revision, and `brief ID --full` for historical evidence. Use `new --idea TEXT` to capture, `write ID log --mention TEXT` to append a related thought, and `write ID summary --status active --expect-version SHA --next STEP TEXT` after authorization. Use `note` for suggestions. A verified cross-role fact uses `write ID log --as ACTOR --evidence SOURCE TEXT`. A delegated `write` or `close` needs `--authorized SOURCE` and the latest revision. `doc`, `note --ack` and `out --remove` accept `--authorized` too. Only acknowledge individual messages after review. A finished card still takes `log` lines and `out` entries. Anything new gets its own card with `--related ID`. Text files registered with `out` travel with the repository unless you add `--private`.
+Run `start` once per conversation for the overview, current work and the knowledge index. `find TERM` searches cards, their documents and the knowledge base, and `find --raw TERM` searches exported chats. Cards come first, best matches on top: 8 in detail, 10 more by title, then the total. Add `--full` to show them all. When a card matches, knowledge pages are only named. Use `find --all TERM` for history, `brief ID` for current decisions and revision, and `brief ID --full` for historical evidence. Use `new --idea TEXT` to capture, `write ID log --mention TEXT` to append a related thought, and `write ID summary --status active --expect-version SHA --next STEP TEXT` after authorization. Use `note` for suggestions. A verified cross-role fact uses `write ID log --as ACTOR --evidence SOURCE TEXT`. A delegated `write` or `close` needs `--authorized SOURCE` and the latest revision. `doc`, `note --ack` and `out --remove` accept `--authorized` too. Only acknowledge individual messages after review. A finished card still takes `log` lines and `out` entries. Anything new gets its own card with `--related ID`. Text files registered with `out` travel with the repository unless you add `--private`. `archive-files` lists old finished files that can move to the archive folder set with `setup.py --archive-dir`. It changes nothing until you add `--run --authorized SOURCE`.
 
 For a migration rehearsal, snapshot an approved data-only directory, review every mapping in review.json, stage into a new directory, and restore to a third directory. Check hashes against the source, pending notes, changed instructions, and late additions. Old work remains authoritative until reviewed. No command switches production.
 ### 路径和意图复核

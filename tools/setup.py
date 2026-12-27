@@ -44,7 +44,7 @@ KNOWLEDGE_CHOICES = {"": "off", "1": "off", "2": "cards", "3": "extended",
                      "off": "off", "cards": "cards", "extended": "extended"}
 
 
-CORE_CHOICES = ("knowledge", "raw", "entry_scope")
+CORE_CHOICES = ("knowledge", "raw", "entry_scope", "files")
 
 
 def ask_knowledge(lang: str) -> str:
@@ -82,6 +82,32 @@ def ask_entry_scope(lang: str) -> str:
         if choice in ENTRY_SCOPE_CHOICES:
             return ENTRY_SCOPE_CHOICES[choice]
         print(kb_locale.t("setup_scope_invalid", lang))
+
+
+def ask_files(lang: str) -> str:
+    print(kb_locale.t("setup_files", lang))
+    while True:
+        choice = input(kb_locale.t("setup_files_choice", lang)).strip().lower()
+        if choice in ("", "1", "together"):
+            return "together"
+        if choice in ("2", "free"):
+            return "free"
+        print(kb_locale.t("setup_files_invalid", lang))
+
+
+def archive_folder(value: str) -> str:
+    """Check the archive folder. Empty when the user turns archiving off."""
+    if value.strip().lower() in ("", "none"):
+        return ""
+    path = Path(tm.one_line(value, "归档目录")).expanduser()
+    if "｜" in value or not path.is_absolute() or not path.is_dir():
+        tm.die("归档目录须是已经存在的完整路径。硬盘没挂上时不要新建同名目录。", 2)
+    path = path.resolve()
+    if path == ROOT or path.is_relative_to(ROOT) or ROOT.is_relative_to(path):
+        tm.die("归档目录要在工作库外面。", 2)
+    if os.stat(path).st_dev == os.stat(ROOT).st_dev:
+        print("[提醒] 归档目录和工作库在同一块盘，搬过去不省空间。")
+    return path.as_posix()
 
 
 def entry_target(path: Path) -> Path:
@@ -208,7 +234,12 @@ def entry_pointer(lang: str, actor: str | None = None, role: str | None = None) 
     task = f'python3 "{quoted}/tools/tm.py"'
     rule = kb_locale.t("entry_rule", lang, start=markdown_code(f"{task} start"), pages=pages,
                        find=markdown_code(f'{task} find {kb_locale.t("setup_entry_find", lang)}'))
+    mode, files = tm.settings().get("files"), ""
+    if mode == "together":
+        name = role or (actor if actor and not re.search(r'[\\/:*?"<>|]|^\.', actor) else f'<{kb_locale.t("setup_entry_name", lang)}>')
+        files = kb_locale.t("setup_entry_files", lang, place=markdown_code(f"{root}/bots/{name}/"))
     return kb_locale.t("setup_external_entry", lang, root=markdown_code(root), rule=rule,
+                       files=files, version=kb_locale.entry_version(mode),
                        entry=markdown_code(root + "/AGENTS.md"),
                        identity=("" if kb_locale.resolve_locale(lang) == "zh" else " ").join(identity),
                        task=markdown_code(task),
@@ -360,6 +391,8 @@ def verify_access() -> bool:
     report(bool(cfg), "本库已初始化" if cfg else "本库还没初始化，先按 SETUP.md 运行 setup.py --yes")
     if pending := cfg.get("ask_before_setup"):
         report(False, "还没向用户确认：" + "、".join(pending))
+    elif cfg and not cfg.get("files"):
+        print("· 还没选文档和成品要不要集中放，现在留在原处。问过用户后用 setup.py --yes --files together|free 设置")
     source = ROOT / "AGENTS.md"
     report(source.is_file(), "主入口 AGENTS.md" + (" 可读" if source.is_file() else " 缺失"))
     if source.is_file():
@@ -387,6 +420,8 @@ def verify_access() -> bool:
             report(False, f"{who}：无法核对（{path}，{exc}）")
     if not rows:
         print("· 还没有登记外部助手（仅当前目录使用时属正常）")
+    print(f"· 贴在设置框里的接入块（如 SOUL）这里查不到。当前规则版本 {kb_locale.entry_version(cfg.get('files'))}，"
+          "贴着的版本不同或没写版本，就用 --print-entry 重新打印并整段替换")
     for path in attached_hooks(cfg):
         try:
             found = own_hooks(json.loads(Path(path).read_bytes().decode("utf-8-sig")))
@@ -487,7 +522,13 @@ def compile_role_entry(role_name: str, out_dir: Path, mirror_clients: bool) -> l
     return written
 
 
-BUILTIN_HASH = {"net-20261217-sync.md":"ae4e8514b34a5ed47515f43d2a99e6d582c6c9ae806c51720079127f1abd5357", "net-20261217-backup.md":"46e998508da5c648f1e1e21731dbec49a11479188c316166ec769f1ad9bf1025", "life-20261217-arrival.md":"eb07b3839fe0d8d1ba35e7a97ad5a0043c37d0478479fecafd740e7704f350c5", "life-20261217-monitor.md":"5214f44c96ba65ef321ccc8f36315a35a21f50a65f234822e0b22cf2eb3f5aa4", 'demo-20261120-initial-setup.md': 'e4d4ff37c27571fbaae9359867b0611976d1d3b4138f4f0ac68b45562dafd6bd', 'demo-20261210-backup-audit.md': '2d4a36de3cdc07aadfb2c97b102b8dda226fa6f2401dd9c14980571f523a25dd', 'demo-20261210-quick-check.md': '6074fe1ea36318dee1599369c21cea2ad9eea2e4e4d6a103028025224cc11401', '20261210-091500-daily-a1b2.md': 'f746b364d728af3608d006b69407df58f71d5af1fb425487cec2be467fcb3fe9'}
+BUILTIN_HASH = {"net-20261217-sync.md":"ae4e8514b34a5ed47515f43d2a99e6d582c6c9ae806c51720079127f1abd5357", "net-20261217-backup.md":"46e998508da5c648f1e1e21731dbec49a11479188c316166ec769f1ad9bf1025", "life-20261217-arrival.md":"eb07b3839fe0d8d1ba35e7a97ad5a0043c37d0478479fecafd740e7704f350c5", "life-20261217-monitor.md":"5214f44c96ba65ef321ccc8f36315a35a21f50a65f234822e0b22cf2eb3f5aa4", 'demo-20261120-initial-setup.md': 'e4d4ff37c27571fbaae9359867b0611976d1d3b4138f4f0ac68b45562dafd6bd', 'demo-20261210-backup-audit.md': '4d130c989492d4a86d7fed3b16d9274b4fc9270ccf0d1de9d244623b5f5fb175', 'demo-20261210-quick-check.md': '6074fe1ea36318dee1599369c21cea2ad9eea2e4e4d6a103028025224cc11401', '20261210-091500-daily-a1b2.md': 'f746b364d728af3608d006b69407df58f71d5af1fb425487cec2be467fcb3fe9'}
+
+DEMO_FILES = {
+    "docs/demo-20261210-backup-audit/plan.md": "055a2366debc69a192a62a8c9b7c5698b22e4f7480d5a859213c2972cccc30db",
+    "bots/demo/restore-checklist.md": "fc2ae1d224fb4ed4c6ecd4d61b3a99cb43c2aee447bf3a13d818767d8a04c89b",
+}
+
 
 def drop_demo_candidates() -> None:
     """Clear review candidates collected from demo cards that no longer exist."""
@@ -516,6 +557,23 @@ def drop_demo_candidates() -> None:
             del baseline[tid]
         if json.dumps(state) != before:
             tm.atomic_write(path, json.dumps(state, ensure_ascii=False, indent=2) + "\n")
+
+
+def clean_demo_files() -> tuple[list[Path], list[str]]:
+    """Remove the example document and finished file, unless somebody changed them."""
+    removed, preserved = [], []
+    for rel, digest in DEMO_FILES.items():
+        path = ROOT / rel
+        if path.is_symlink() or not path.is_file():
+            continue
+        if hashlib.sha256(path.read_text(encoding="utf-8").encode()).hexdigest() != digest:
+            preserved.append(f"{rel}（内容已修改）")
+            continue
+        path.unlink()
+        removed.append(path)
+        if not any(path.parent.iterdir()):
+            path.parent.rmdir()
+    return removed, preserved
 
 
 def git_identity_ready() -> bool:
@@ -553,6 +611,10 @@ def clean_demo() -> tuple[list[Path], list[str]]:
             if d.is_dir() and not any(d.iterdir()):
                 d.rmdir()
         drop_demo_candidates()
+        if not tm.card_locations().get("demo-20261210-backup-audit"):
+            gone, kept = clean_demo_files()
+            removed += gone
+            preserved += kept
         if removed:
             idx_paths = tm.rebuild_indexes()
             if tm.in_git_repo():
@@ -832,6 +894,8 @@ def main() -> None:
     ap.add_argument("--first-light", action="store_true")
     ap.add_argument("--clean-demo", action="store_true")
     ap.add_argument("--entry-scope", choices=("local", "project", "global"), help="记录用户确认的接入范围")
+    ap.add_argument("--files", choices=("together", "free"), help="文档和成品：集中放在本库（docs/ 和 bots/），或留在各自的地方只记位置")
+    ap.add_argument("--archive-dir", metavar="目录", help="做完很久的成品归档到哪里，须是已存在的完整路径，none 取消")
     ap.add_argument("--change-defaults", action="store_true", help="已初始化后，确认修改全局默认署名或协作方式")
     ap.add_argument("--verify", action="store_true", help="只读自检：入口、知识库、每个已接入助手的指针和自动送入")
     ap.add_argument("--print-entry", action="store_true",
@@ -916,7 +980,8 @@ def main() -> None:
     if args.show:
         summary = {k: cfg.get(k) for k in ("language", "default_actor", "mode", "knowledge", "kb_root")}
         summary.update(configured=bool(cfg), ask_before_setup=cfg.get("ask_before_setup", []) if cfg else list(CORE_CHOICES),
-                       entry_scope=cfg.get("entry_scope"), attached_entries=list(attached_entries(cfg).values()),
+                       entry_scope=cfg.get("entry_scope"), files=cfg.get("files"), archive_dir=cfg.get("archive_dir"),
+                       entry_version=kb_locale.entry_version(cfg.get("files")), attached_entries=list(attached_entries(cfg).values()),
                        attached_hooks=attached_hooks(cfg),
                        raw=cfg.get("raw", "off"), exclusions=len(cfg.get("exclude", [])),
                        raw_sources=cfg.get("raw_sources", []), raw_exclude=cfg.get("raw_exclude", []),
@@ -947,7 +1012,7 @@ def main() -> None:
     first_domain = args.first_domain if args.first_domain is not None else "misc"
     first_slug = args.first_slug if args.first_slug is not None else "first-task"
     first_next = args.first_next if args.first_next is not None else "梳理第一步"
-    entry_scope = args.entry_scope
+    entry_scope, files = args.entry_scope, args.files
     detach_origin, remote_url = args.detach_origin, args.remote
     baseline = args.baseline_existing
 
@@ -960,6 +1025,8 @@ def main() -> None:
             raw = ask_raw(lang, default="on" if knowledge == "extended" else "off")
         if first_setup and entry_scope is None:
             entry_scope = ask_entry_scope(lang)
+        if first_setup and files is None:
+            files = ask_files(lang)
         if (not baseline and cfg.get("knowledge", "off") == "off"
                 and knowledge in ("cards", "extended") and real_tasks_exist()):
             baseline = ask_baseline(lang)
@@ -985,10 +1052,15 @@ def main() -> None:
                kb_root=args.kb_root or cfg.get("kb_root","knowledge"))
     # Keep asking about core choices until each one was given explicitly.
     open_choices = list(CORE_CHOICES) if first_setup else cfg.get("ask_before_setup", [])
-    given = {"knowledge": args.knowledge or not args.yes, "raw": args.raw or not args.yes, "entry_scope": entry_scope}
+    given = {"knowledge": args.knowledge or not args.yes, "raw": args.raw or not args.yes, "entry_scope": entry_scope, "files": files}
     cfg["ask_before_setup"] = [choice for choice in open_choices if not given[choice]]
     if entry_scope:
         cfg["entry_scope"] = entry_scope
+    old_rules = kb_locale.entry_version(cfg.get("files"))
+    if files:
+        cfg["files"] = files
+    if args.archive_dir is not None:
+        cfg["archive_dir"] = archive_folder(args.archive_dir)
     cfg["review_cadence"] = args.review_cadence or cfg.get("review_cadence", "session")
     for key, values in (("raw_sources", args.raw_source), ("raw_exclude", args.raw_exclude)):
         if values is not None:
@@ -1068,6 +1140,10 @@ def main() -> None:
         print(kb_locale.t("setup_confirm_core", lang, knowledge=knowledge, raw=raw))
     if first_setup:
         print(kb_locale.t("setup_scope_" + (entry_scope or "confirm"), lang))
+    if first_setup or files:
+        print(kb_locale.t("setup_files_" + (files or "confirm"), lang))
+    if not first_setup and old_rules != kb_locale.entry_version(cfg.get("files")):
+        print(kb_locale.t("setup_files_refresh", lang))
     if cfg["mode"]=="shared":
         print("共享对话建卡通常省略 --owner，除非使用者指定固定负责人。")
     print("配置完成后，请核对同一条消息中的跟进、决定与灵感。先 find 查重，需要等待回复可 new --status waiting，留待以后用 new --idea 或 --todo。只读或禁记时不写。")

@@ -88,7 +88,7 @@ class SetupKnowledgeChoice(unittest.TestCase):
         for knowledge_answer, raw_answer, knowledge, raw in choices:
             with self.subTest(knowledge_answer=knowledge_answer, raw_answer=raw_answer):
                 (self.root / ".tm-local.json").unlink(missing_ok=True)
-                r = self.interactive(f"\n\n{knowledge_answer}\n{raw_answer}\n\n\n")
+                r = self.interactive(f"\n\n{knowledge_answer}\n{raw_answer}\n\n\n\n")
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertEqual(self.config()["knowledge"], knowledge)
                 self.assertEqual(self.config()["raw"], raw)
@@ -97,6 +97,8 @@ class SetupKnowledgeChoice(unittest.TestCase):
                 self.assertIn("adapters/README.md 的 9 字段统一 JSONL", r.stdout)
                 self.assertLess(r.stdout.index("请选择 1、2 或 3"), r.stdout.index("原文层 ["))
                 self.assertLess(r.stdout.index("原文层 ["), r.stdout.index("接入范围 ["))
+                self.assertLess(r.stdout.index("接入范围 ["), r.stdout.index("请选择 1 或 2"))
+                self.assertEqual(self.config()["files"], "together")
                 self.assertIn("接入范围为仅当前目录", r.stdout)
         r = self.interactive("\n\n\n")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -109,7 +111,7 @@ class SetupKnowledgeChoice(unittest.TestCase):
         for number, kind in (("2", "项目规则文件"), ("3", "用户级规则文件")):
             with self.subTest(scope=number):
                 (self.root / ".tm-local.json").unlink(missing_ok=True)
-                result = self.interactive(f"\n\n1\nn\n9\n{number}\n\n")
+                result = self.interactive(f"\n\n1\nn\n9\n{number}\n2\n\n")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("请输入 1、2 或 3，直接回车为仅当前目录", result.stdout)
                 self.assertIn(kind, result.stdout)
@@ -126,8 +128,8 @@ class SetupKnowledgeChoice(unittest.TestCase):
             with self.subTest(options=options):
                 r = self.run_tool("setup.py", *options)
                 self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-                for phrase in ("非交互终端", "确认长期知识库、原文层和接入范围", "可按需自定义",
-                               "--yes、--knowledge 和 --raw"):
+                for phrase in ("非交互终端", "确认长期知识库、原文层、接入范围", "文档和成品放哪里", "可按需自定义",
+                               "--yes、--knowledge、--raw、--entry-scope 和 --files"):
                     self.assertIn(phrase, r.stderr)
                 self.assertEqual({p.relative_to(self.root): p.read_bytes()
                                   for p in self.root.rglob("*") if p.is_file()}, before)
@@ -142,7 +144,7 @@ class SetupKnowledgeChoice(unittest.TestCase):
     def test_noninteractive_guard_and_partial_yes_reminder_in_english(self):
         r = self.run_tool("setup.py", "--lang", "English")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn("long-term knowledge base, raw archive, and entry scope", r.stderr)
+        self.assertIn("long-term knowledge base, raw archive, entry scope", r.stderr)
         r = self.run_tool("setup.py", "--yes", "--lang", "English", "--knowledge", "off")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("omitted at least one core option", r.stdout)
@@ -151,7 +153,8 @@ class SetupKnowledgeChoice(unittest.TestCase):
     def test_manual_and_prompt_agree(self):
         manual = (BASE / "SETUP.md").read_text(encoding="utf-8").replace("**", "")
         prompt = (BASE / "tools/kb_locale.py").read_text(encoding="utf-8").split('"setup_knowledge": """')[1].split('"""')[0]
-        for line in prompt.splitlines():
+        files = (BASE / "tools/kb_locale.py").read_text(encoding="utf-8").split('"setup_files": """')[1].split('"""')[0]
+        for line in (prompt + files).splitlines():
             if line.strip().startswith(("1.", "2.", "3.")):
                 self.assertIn("> " + line.strip(), manual.splitlines())
 

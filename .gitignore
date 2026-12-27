@@ -11,9 +11,8 @@
 __pycache__/
 *.pyc
 
-# Local outputs (keep the directory guide only)
-artifacts/*
-!artifacts/README.md
+# Older output folder, still ignored for existing libraries
+artifacts/
 
 # Optional local plugin indexes (e.g. semantic search / vector DB)
 .tm-index/
@@ -31,4 +30,8 @@ knowledge/
 .migration/
 
 # Bot deliverables stay on this device, except text files registered on a card with `tm.py out` (without --private)
-bots/
+bots/*
+!bots/README.md
+!bots/demo/
+bots/demo/*
+!bots/demo/restore-checklist.md

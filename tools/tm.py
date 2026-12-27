@@ -20,6 +20,8 @@ import platform
 import re
 import secrets
 import shlex
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1669,6 +1671,187 @@ def cmd_out(a: argparse.Namespace) -> None:
         print("[提醒] 这份文件同步过，以前的版本还在 Git 里。以后的改动不再提交，要从 Git 里撤出请先问用户。")
 
 
+ARCHIVE_FROM = ("bots", "artifacts")
+
+
+def human_size(size: float) -> str:
+    for unit in ("B", "KB", "MB"):
+        if size < 1024:
+            return f"{size:.0f} {unit}"
+        size /= 1024
+    return f"{size:.1f} GB"
+
+
+def tree_files(top: Path) -> dict[str, tuple[int, int]] | None:
+    """Every file below a path with its size and time. None when it holds links or special files."""
+    found = {}
+    def failed(error):
+        raise error
+    paths = [top] if not top.is_dir() else [Path(d) / n for d, dirs, names in os.walk(top, onerror=failed) for n in (*dirs, *names)]
+    if top.is_symlink():
+        return None
+    for path in paths:
+        info = path.lstat()
+        if stat.S_ISREG(info.st_mode):
+            found[path.relative_to(top).as_posix()] = (info.st_size, info.st_mtime_ns)
+        elif not stat.S_ISDIR(info.st_mode):
+            return None
+    return found
+
+
+def file_digest(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while block := stream.read(1 << 20):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def inside(raw: str, folder: str) -> bool:
+    return raw == folder or raw.startswith(folder.rstrip("/") + "/")
+
+
+def archive_plan(days: int, only: list[str]) -> tuple[list[dict], list[str]]:
+    """Finished files that may move to the archive folder, and why the others stay."""
+    before = dt.datetime.now(TZ) - dt.timedelta(days=days)
+    opened, closed = all_active_cards(), all_archived_cards()
+    owners = [(path, head, output_rows(sections)) for path, head, _, sections in closed]
+    documents = [raw for _, head, _, _ in [*opened, *closed] for raw in card_docs(head).values()]
+    open_text = "\n".join(path.read_text(encoding="utf-8") for path, *_ in opened)
+    wanted = {raw for _, _, rows in owners for raw, (_, state, _) in rows.items()
+              if raw.split("/")[0] in ARCHIVE_FROM and raw.count("/") and state.endswith("仅在 " + DEVICE)}
+    for raw in only:
+        if raw not in wanted:
+            die(f"不能归档 {raw}：须是 bots/ 里、已登记在结案任务卡上、只留在本机的成品。没登记的先用 out 登记。", 2)
+    plan, stay = [], []
+    for raw in sorted(only or wanted):
+        if any(inside(raw, row["raw"]) for row in plan):
+            continue
+        top = ROOT / raw
+        if not top.exists() and not top.is_symlink():
+            continue
+        cards = [(path, head) for path, head, rows in owners if any(inside(other, raw) and cells[1].endswith("仅在 " + DEVICE) for other, cells in rows.items())]
+        parts = raw.split("/")
+        names = [raw, *("/".join(parts[:n]) + "/" for n in range(3, len(parts)))]
+        files, reason = None, ""
+        if any(name in open_text for name in names):
+            reason = "没做完的任务还在用"
+        elif any(inside(doc, raw) for doc in documents):
+            reason = "里面有任务卡的文档"
+        elif in_git_repo() and run_git("ls-files", "--", f":(literal){raw}").stdout.strip():
+            reason = "里面有随库同步的文件"
+        elif not only and any((parse_date(head.get("updated", "")) or before.date()) >= before.date() for _, head in cards):
+            reason = f"结案不到 {days} 天"
+        else:
+            try:
+                files = tree_files(top)
+            except OSError:
+                reason = "有文件读不出来"
+            if files is None:
+                reason = reason or "里面有链接或特殊文件"
+            elif not only and any(mtime / 1e9 >= before.timestamp() for _, mtime in files.values()):
+                reason = f"{days} 天内还改过"
+        if reason:
+            stay.append(f"{raw}：{reason}")
+        else:
+            plan.append({"raw": raw, "files": files, "size": sum(size for size, _ in files.values()),
+                         "cards": [head["id"] for _, head in cards]})
+    return plan, stay
+
+
+def archive_copy(row: dict, target: Path) -> dict[str, str]:
+    """Copy and read back every file. Returns the checksums, or stops with the originals untouched."""
+    source = ROOT / row["raw"]
+    single = source.is_file()
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(f".tm-partial-{secrets.token_hex(4)}")
+        try:
+            shutil.copy2(source, partial) if single else shutil.copytree(source, partial, symlinks=True)
+            os.rename(partial, target)
+        finally:
+            if partial.is_dir():
+                shutil.rmtree(partial, ignore_errors=True)
+            else:
+                partial.unlink(missing_ok=True)
+    if hasattr(os, "sync"):
+        os.sync()
+    copied = tree_files(target)
+    if copied is None or copied.keys() != row["files"].keys():
+        die(f"{target} 里的文件和原件对不上，原件没动。", 3)
+    sums = {}
+    for name in row["files"]:
+        sums[name] = file_digest(source if single else source / name)
+        if sums[name] != file_digest(target if single else target / name):
+            die(f"核对不一致：{target if single else target / name}，原件没动。", 3)
+    return sums
+
+
+def cmd_archive_files(a: argparse.Namespace) -> None:
+    dest = settings().get("archive_dir") or ""
+    plan, stay = archive_plan(a.days, [output_place(one_line(raw, "路径"))[0] for raw in a.paths])
+    if not a.run:
+        print(f"可以归档 {len(plan)} 项，共 {human_size(sum(row['size'] for row in plan))}（只看不动）")
+        for row in sorted(plan, key=lambda r: -r["size"]):
+            print(f"- {row['raw']}｜{human_size(row['size'])}｜{'、'.join(row['cards'])}")
+        if stay:
+            print(f"先不动的 {len(stay)} 项：\n" + "\n".join(cap_lines(["- " + line for line in stay], 20, "用路径单独查")))
+        print("没登记到任务卡上的文件不在这份清单里，先用 out 登记。")
+        print(f"归档到：{dest}" if dest else "还没设归档目录：setup.py --yes --archive-dir <目录>")
+        if plan and dest:
+            print("归档会把原件移走，只留归档那一份。用户同意后加 --run --authorized \"原话或出处\"。")
+        return
+    who = default_actor(a.who)
+    if not a.authorized:
+        die("归档会删掉原件，要写明用户的同意：--authorized \"原话或出处\"。", 2)
+    source = one_line(a.authorized, "授权来源")
+    refuse_secrets(source, "授权来源")
+    if not dest:
+        die("还没设归档目录：先问用户放哪里，再运行 setup.py --yes --archive-dir <目录>。", 2)
+    base = Path(dest)
+    if not base.is_dir():
+        die(f"归档目录不在：{dest}。先确认硬盘已挂上，不要新建同名目录。", 3)
+    if ROOT.is_relative_to(base.resolve()) or base.resolve().is_relative_to(ROOT):
+        die("归档目录要在工作库外面。", 2)
+    if shutil.disk_usage(base).free < sum(row["size"] for row in plan) * 1.05:
+        die("归档目录的空间不够，没有开始。", 3)
+    month = base / f"{dt.datetime.now(TZ):%Y-%m}"
+    moved = 0
+    for row in plan:
+        raw, target = row["raw"], month / row["raw"]
+        sums = archive_copy(row, target)  # Slow, so other assistants can still write cards meanwhile.
+        with repo_lock():
+            again, _ = archive_plan(a.days, [raw])
+            if not again or again[0]["files"] != row["files"] or set(again[0]["cards"]) != set(row["cards"]):
+                die(f"{raw} 在归档途中变了，原件没动，请重新运行。", 3)
+            with (month / "SHA256SUMS").open("a", encoding="utf-8", newline="\n") as stream:
+                stream.writelines(f"{digest}  {raw if name == '.' else raw + '/' + name}\n" for name, digest in sums.items())
+            changed = []
+            for tid in row["cards"]:
+                path, head, title_line, sections = load_card(tid)
+                old, rows = path.read_text(encoding="utf-8"), {}
+                for other, cells in output_rows(sections).items():
+                    rows[target.as_posix() + other[len(raw):] if inside(other, raw) and cells[1].endswith("仅在 " + DEVICE) else other] = cells
+                sections["成品"] = "\n".join("- " + "｜".join([p, *cells]) for p, cells in rows.items())
+                sections["日志"] = (sections.get("日志", "") + f"\n- {now_str()} {who}：成品归档 {raw} → {target.as_posix()}"
+                                  f"（{len(sums)} 个文件，{human_size(row['size'])}，已逐个核对，原件已删）· 授权：{source}").strip()
+                text = dump_card(head, title_line, sections)
+                refuse_card(text, old, tid)
+                parse_card(text, tid)
+                changed.append((path, text))
+            for path, text in changed:
+                atomic_write(path, text)
+            git_commit_paths(f"archive-files {raw} by {who}", [*(path for path, _ in changed), *rebuild_indexes()], auto_push=True)
+            origin = ROOT / raw
+            try:
+                shutil.rmtree(origin) if origin.is_dir() else origin.unlink()
+            except OSError as exc:
+                die(f"已归档到 {target}，但原件没删干净：{raw}（{type(exc).__name__}）。请手动核对后再删。", 3)
+        moved += row["size"]
+        print(f"已归档：{raw} → {target}（{human_size(row['size'])}）")
+    print(f"完成 {len(plan)} 项，腾出 {human_size(moved)}。归档的只有这一份，重要的请另外备份。")
+
+
 def trace_context_size(value: str) -> int:
     message = f"上下文窗口须为 0 到 {TRACE_CONTEXT_MAX} 的整数。"
     try:
@@ -2002,6 +2185,12 @@ def start_text() -> str:
            "\n- 本轮有新的决定、进展或待办：回复前写回那张卡，写法在 AGENTS.md。"
            "\n- 搜不到不等于没有，换个词再找" + ("，再加 --raw 搜对话原文" if any((ROOT / "raw").glob("*/*.jsonl")) else "") + "。仍然没有，就说没查到。"
            "\n- 旧记录不等于现在同意，动手前要有用户当前的明确授权。")
+    import kb_locale
+    files = settings().get("files") if LOCAL_CFG.exists() else None
+    if files == "together":
+        end += "\n- 新做的文件集中放：文档用 doc 写进 docs/卡号/，成品放 bots/<岗位短名或署名>/，再用 out 登记。代码仓库和工具固定的输出位置不动。"
+    end += (f"\n- 接入规则版本 {kb_locale.entry_version(files)}。你的系统设定里如果贴着 ContextSeed 接入块，而版本不同或没写版本，"
+            "就是旧的：告诉用户，按 SETUP.md「升级以后」更新。没贴过就不用管。")
     listed = [page for page in found if not kb_read.covered_by_cards(page)]
     if rows := kb_read.catalog(listed):
         left_out = len(kb_read.catalog(found)) - len(rows)
@@ -3004,6 +3193,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--remove", action="store_true", help="取消登记，不删文件")
     s.add_argument("--as", dest="who")
     s.set_defaults(fn=cmd_out)
+
+    s = sp.add_parser("archive-files", help="把做完很久的大件成品移到归档目录。默认只列清单，不动文件",
+                      epilog="示例：python3 tools/tm.py archive-files；用户同意后 python3 tools/tm.py archive-files --run --as 运维示例 --authorized 原话或出处")
+    s.add_argument("paths", nargs="*", help="只处理这些已登记的成品，不看天数")
+    s.add_argument("--days", type=nonnegative_int, default=30, help="结案且没再改动满多少天，默认 30")
+    s.add_argument("--run", action="store_true", help="真的归档：复制、逐个核对、改卡上的位置，再删原件")
+    s.add_argument("--authorized", help="用户同意归档的原话或出处")
+    s.add_argument("--as", dest="who")
+    s.set_defaults(fn=cmd_archive_files)
 
     s = sp.add_parser("note", help="给别人负责的卡留建议或疑点（不改卡的状态和决定），或 --ack 清理",
                       description="给别人负责的卡留建议或疑点。留言不会改变卡的状态、下一步和决定。本人的决定不要留言，用 write ID 用户决定 直接写进卡里。",

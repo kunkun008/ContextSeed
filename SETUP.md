@@ -2,19 +2,20 @@
 
 ## 首次安装前先问用户（硬规则）
 
-先运行 `python3 tools/setup.py --show`。若返回 `configured: false`，且用户只说「帮我安装」「帮我初始化」或尚未明确三项核心选择，助手必须停下来，在同一条对话消息里确认长期知识库、原文层和接入范围，等用户回复后再运行 `setup.py --yes`。已经明确的选择可以简短复述，只追问还缺的。首轮禁止直接套用 `solo + off` 初始化或清理示例。
+先运行 `python3 tools/setup.py --show`。若返回 `configured: false`，且用户只说「帮我安装」「帮我初始化」或尚未明确四项核心选择，助手必须停下来，在同一条对话消息里确认长期知识库、原文层和接入范围，以及文档和成品放哪里，等用户回复后再运行 `setup.py --yes`。已经明确的选择可以简短复述，只追问还缺的。首轮禁止直接套用 `solo + off` 初始化或清理示例。
 
-首轮没有提到某项，必须先问。问过并收到回复后，用户明确跳过或在回复中略过某一项，才将功能开关设为 `off`、接入范围设为仅当前目录。三项明确后即可按选择安装。
+首轮没有提到某项，必须先问。问过并收到回复后，用户明确跳过或在回复中略过某一项，才将功能开关设为 `off`、接入范围设为仅当前目录、文件设为集中放。四项明确后即可按选择安装。
 
 1. **长期知识库**：关闭、从任务整理、任务加指定资料。按下文说明关闭后仍能记任务，查长期偏好或经验要翻任务记录。以后可随时改。
 2. **原文层**：关闭或开启。开启后可用任务卡上的消息锚点只读回查原文前后文。开启本身只准备本地目录和游标，导出范围另行确认。
 3. **接入范围**（`--entry-scope local|project|global`）：仅当前目录 / 仅指定项目 / 全局生效。若不写入全局或指定项目的规则文件，ContextSeed 只在自身目录的对话中生效。切到其他业务项目文件夹后，助手看不到这套系统。
+4. **文档和成品放哪里**（`--files together|free`）：集中放在本库，或留在各自的地方。问法见下文「文档和成品怎么问」。
 
 提问末尾附上可选入口：「协作方式（单人/多对话/固定岗位）、语言、私有 Git 同步、Obsidian 图谱、整理频率和禁记词会先按常用方式处理；如果你喜欢自定义，现在可以挑想改的项一并告诉我，之后也能随时调整。」
 
 ## 装库一次，接入每个助手一次
 
-- **装库**只做一次：问清三项选择，运行 `setup.py --yes`，得到任务卡、知识库和全局默认值。
+- **装库**只做一次：问清四项选择，运行 `setup.py --yes`，得到任务卡、知识库和全局默认值。
 - **接入**每个助手各做一次：只运行 `--attach-entry`，不再运行 `--yes`。库还没装好时接入会被拒绝。
 - 第二个及以后的助手发现 `--show` 已是 `configured: true` 时，直接走接入，不改全局署名和协作方式。确实要改全局默认才加 `--change-defaults`。
 
@@ -24,13 +25,13 @@
 
 1. 核对工作目录，读 `python3 tools/setup.py --show` 和 `python3 tools/tm.py --version`。`configured: false` 表示本机未初始化。`ask_before_setup` 列出还没确认的核心选择，装库后仍会保留，直到明确传入对应选项。已有设置优先沿用，旧工作库单独处理。不要覆盖现有入口或把一个旧库当空白模板。检查 `TM_ROOT`、`TM_ACTOR` 是否指向预期目录和身份。
 2. 从说话习惯和工作安排推断。一个固定助手用 `solo`。开多个对话共同续做用 `shared`，建卡省略 `--owner`，共享卡归 `@shared`，操作保留实际署名。有固定分工用 `roles`，每个助手用自己的 `--as` 或环境变量 `TM_ACTOR`，漏写会被拒绝，建卡指明 `--owner`。混合场景可在 shared 下为少数卡指定负责人。切换模式不会批量改旧卡。
-3. 默认仅本机、用用户常用语言。首次安装明确传入 `--knowledge` 和 `--raw`，已有设置优先沿用。仅授权从任务卡整理时用 `cards`，明确允许持续导入指定摘录时用 `extended`。仅授权单次文件时保持 `cards`，用 `python3 tools/context.py collect --feed 文件 --once 授权出处`。敏感内容不保存。同目录知识默认在 `knowledge/`，外部位置用 `--kb-root`，切换只改指向。
+3. 默认仅本机、用用户常用语言。首次安装明确传入 `--knowledge`、`--raw`、`--entry-scope` 和 `--files`，已有设置优先沿用。仅授权从任务卡整理时用 `cards`，明确允许持续导入指定摘录时用 `extended`。仅授权单次文件时保持 `cards`，用 `python3 tools/context.py collect --feed 文件 --once 授权出处`。敏感内容不保存。同目录知识默认在 `knowledge/`，外部位置用 `--kb-root`，切换只改指向。
 4. 推荐用独立解压目录。若克隆了模板，先用 `--detach-origin` 断开模板，勿在有真实远端的旧库执行。只在核实目标为用户自己的私有仓库后使用 `--remote`。启用 Git 时写卡可能自动推送，GitHub 上名为 `agent-work` 或 `ContextSeed` 的推送目标都会被拦截，私人仓库使用其他名称。地址拦截不能鉴别所有公开仓库。不要在地址、任务或命令中放凭据。
 5. 按已确认的知识库和原文层选择配置，并用 `--show` 读回。以下命令假定原文层选择关闭。首张真实卡先查重。空白模板转自用时 `--clean-demo` 只清除内置且未改的示例，已修改或有新留言的保留。由这些示例产生的待整理候选会一并清掉。传 `--first-title` 建首卡也会清未改示例。演示和接手已有工作无需清理。用 `python3 tools/tm.py check --strict` 复核，原始示例刻意有未读提醒。接入范围按下面的步骤单独处理。
 
-    python3 tools/setup.py --yes --mode solo --actor 助手 --lang 简体中文 --knowledge off --raw off --entry-scope local
-    python3 tools/setup.py --yes --mode shared --actor 编剧对话 --knowledge cards --raw off --entry-scope project --clean-demo
-    python3 tools/setup.py --yes --mode roles --actor 协作示例 --knowledge off --raw off --entry-scope global
+    python3 tools/setup.py --yes --mode solo --actor 助手 --lang 简体中文 --knowledge off --raw off --entry-scope local --files together
+    python3 tools/setup.py --yes --mode shared --actor 编剧对话 --knowledge cards --raw off --entry-scope project --files together --clean-demo
+    python3 tools/setup.py --yes --mode roles --actor 协作示例 --knowledge off --raw off --entry-scope global --files free
 
 本机 Git 还没有提交身份时，安装照常完成，文件先存在本机并提示一次。设好 `user.name` 和 `user.email` 后运行 `python3 tools/tm.py sync` 会自动补交。
 
@@ -46,13 +47,36 @@
 
 指针块不复制整份 `AGENTS.md`，也不只留一个路径。它把必须先查的场景、查询顺序和安全底线直接写进去，其余规则仍以 `AGENTS.md` 为准。只写路径时，助手常常不去读。
 
-有些客户端没有规则文件，只有设置框（例如 OpenMausBot 的 SOUL）。运行 `python3 tools/setup.py --print-entry --actor <署名> --role <岗位短名>`，把打印的内容贴进去。这种方式不登记路径，库搬家后要重新粘贴。
+有些客户端没有规则文件，只有设置框（例如 OpenMausBot 的 SOUL）。运行 `python3 tools/setup.py --print-entry --actor <署名> --role <岗位短名>`，把打印的内容贴进去。这种方式不登记路径，库搬家或升级后要重新粘贴，见「升级以后」。
 
 **开对话自动送入（推荐）。** Claude Code、Codex 和 Gemini CLI 可以再登记一次 `python3 tools/setup.py --attach-hook <客户端设置文件的完整路径>`，之后每开一个新对话，速览、当前进展和知识库目录会直接送到助手面前，不靠它自觉去读。设置文件依次是 `settings.json`、`hooks.json`、`settings.json`：用户目录下的管所有项目，项目目录下的只管那个项目，同样先报路径、取得同意。Codex 登记后要在 `/hooks` 里信任一次。取消用 `--remove-hook`。Claude Code 已实测，另外两个按官方文档写，请开新对话核对。OpenCode 没有这种钩子，可以把 `knowledge/全局速览.md` 和 `tasks/CURRENT.md` 的完整路径加进它配置的 `instructions`。
 
 接入后运行 `python3 tools/setup.py --verify`。它只读检查三个入口是否一致、全局速览是否可读、每个已登记助手的指针和自动送入是否还在且最新。它不能证明客户端真的加载了规则，仍要开新对话实测。
 
 在 Codex、Claude Code 等带目录沙盒的客户端里，跨项目读写外部 `ContextSeed/` 可能需要用户放行，或把 `ContextSeed/` 加入客户端允许目录。接入后在预期作用范围内开新对话，验证助手能按指针读取入口、查到测试卡。
+
+## 升级以后
+
+只更新文件夹，不会改到贴在别处的接入块。每次升级都做这三步，不要凭“看起来没变”就告诉用户不用改：
+
+1. 运行 `python3 tools/setup.py --verify`。登记过的规则文件和自动送入，过期的会列出来，用原路径重新运行 `--attach-entry` 或 `--attach-hook`。
+2. 贴在设置框里的（例如 OpenMausBot 的 SOUL），`--verify` 查不到，要自己比对。接入块最后一行有「接入规则版本」，和 `--verify`、`tm.py start` 显示的不同，或者根本没写版本，就是旧的。用 `python3 tools/setup.py --print-entry --actor <署名> --role <岗位短名>` 重新打印，整段替换旧的，每个助手各换一次。助手自己不能改设置时，把打印的内容交给用户去贴。
+3. 顺便看设置里有没有和新规则打架的旧话，例如“普通问答不读盘”“先查知识库再查任务卡”，有就请用户删掉。
+
+`--show` 里 `files` 是空的，说明这个库还没选过文档和成品放哪里。找机会问用户，没选之前一切照旧。选了或改了这一项，接入块也会变，同样要更新。
+
+## 文档和成品怎么问
+
+用用户的语言照下面的意思问。两种选择的好处，还有不会移动已有文件、以后能改，都要讲到。
+
+> AI 写的文档和做出来的成品（报告、网页、图片、视频），要不要集中放在 ContextSeed 目录里？
+>
+> 1. **集中放（推荐，默认）**：文档放 docs/卡号/，成品放 bots/<助手>/，都登记在对应的任务卡上。换个 AI 也知道去哪找，整理、备份和归档都方便。
+> 2. **不集中**：文件留在各自的项目里，或你平时放的地方，任务卡只记位置。适合每个项目有自己的代码仓库、要和别人协作的情况。
+>
+> 选哪种都不会移动已有的文件，代码仓库也始终留在原处。以后随时能改。
+
+选集中放、又有另一块大容量硬盘的，可以再问一句：做完很久的大件要不要挪过去。要的话加 `--archive-dir <目录>`，目录须已存在、在本库外面。之后用 `tm.py archive-files` 看清单，用户同意后才真的移走。用法见 [GUIDE.md](GUIDE.md) 的「归档做完很久的成品」。
 
 ## 知识库怎么问
 

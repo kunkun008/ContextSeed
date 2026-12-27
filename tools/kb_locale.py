@@ -1,7 +1,9 @@
 """kb_locale — 轻量双语词典（契约 2），纯标准库，零外部依赖。"""
 from __future__ import annotations
 
-__all__ = ["resolve_locale", "t", "_STRINGS"]
+import hashlib
+
+__all__ = ["resolve_locale", "t", "entry_version", "_STRINGS"]
 
 _STRINGS = {
     "zh": {
@@ -22,9 +24,9 @@ _STRINGS = {
                      "若当前客户端没有内置适配器，可让 AI 对照 adapters/README.md 的 9 字段统一 JSONL 协议，找只读导出方案。",
         "setup_raw_choice": "原文层 [n/1 关闭，y/2 开启，默认 {default}]：",
         "setup_raw_invalid": "请输入 n、1、y 或 2，直接回车采用默认值。",
-        "setup_noninteractive": "非交互终端不能直接套用默认值初始化。请先在对话里向用户确认长期知识库、原文层和接入范围（仅当前目录 / 仅指定项目 / 全局生效）。"
+        "setup_noninteractive": "非交互终端不能直接套用默认值初始化。请先在对话里向用户确认长期知识库、原文层、接入范围（仅当前目录 / 仅指定项目 / 全局生效），以及文档和成品放哪里。"
                                 "其余项（协作方式、语言、私有 Git 同步、Obsidian 图谱、整理频率、禁记词）可按需自定义。"
-                                "得到回复后再带 --yes、--knowledge 和 --raw 执行。",
+                                "得到回复后再带 --yes、--knowledge、--raw、--entry-scope 和 --files 执行。",
         "setup_knowledge_default": "长期知识库未指定，已按默认关闭。",
         "setup_confirm_core": "首次使用 --yes 时未明确传入全部功能开关（--knowledge {knowledge} / --raw {raw}）。"
                               "如果还没问过用户，请在回复中按 SETUP.md 确认长期知识库和原文层的选择。",
@@ -34,6 +36,22 @@ _STRINGS = {
         "setup_scope_project": "接入指定项目时，请先核实并取得用户对项目规则文件路径的同意，再单独运行 --attach-entry。",
         "setup_scope_global": "全局接入时，请先核实并取得用户对客户端用户级规则文件路径的同意，再单独运行 --attach-entry。",
         "setup_scope_confirm": "首次安装还须确认接入范围（仅当前目录 / 仅指定项目 / 全局生效）。外部接入按 SETUP.md 单独执行。",
+        "setup_files": """
+AI 写的文档和做出来的成品（报告、网页、图片、视频），要不要集中放在 ContextSeed 目录里？
+
+  1. 集中放（推荐，默认）：文档放 docs/卡号/，成品放 bots/<助手>/，都登记在对应的任务卡上。换个 AI 也知道去哪找，整理、备份和归档都方便。
+  2. 不集中：文件留在各自的项目里，或你平时放的地方，任务卡只记位置。适合每个项目有自己的代码仓库、要和别人协作的情况。
+
+选哪种都不会移动已有的文件，代码仓库也始终留在原处。以后随时能改。
+""",
+        "setup_files_choice": "请选择 1 或 2 [默认 1 集中放]：",
+        "setup_files_invalid": "没有这个选项，请输入 1 或 2，直接回车为集中放。",
+        "setup_files_together": "新文档放 docs/卡号/，成品放 bots/<助手>/。做完很久的成品想挪到另一块盘，用 --archive-dir <目录> 指定归档位置。",
+        "setup_files_free": "文档和成品留在各自的地方，任务卡只记位置。",
+        "setup_files_confirm": "首次安装还须确认文档和成品要不要集中放（--files together|free）。没确认前留在原处。",
+        "setup_files_refresh": "接入规则变了。登记过的助手重新运行 --attach-entry <原路径>，贴在设置框里的（如 SOUL）用 --print-entry 重新打印并整段替换。",
+        "setup_entry_files": "- **文件集中放**：文档写进 `doc` 给出的位置（默认 `docs/卡号/`）。成品放 {place}，再用 `out 卡号 路径 --note 是什么` 登记。代码仓库和工具固定的输出位置不动，只登记路径。\n",
+        "setup_entry_name": "你的署名",
         # AGENTS.md carries the same two lines, so every assistant hears one rule.
         "entry_rule": "- **动手前先查，不凭印象**：涉及用户本人（口味、经历、偏好）、项目或设备的问题，以及发消息、发邮件、改配置、定方案之前，"
                       "先运行 {start}（全局速览、当前进展和知识库目录都在里面，对话里已经有了就不必重跑）。项目、进度、设备和以前的决定，先用 {find} 查任务卡，卡里不够再开知识页。本人的口味、经历和偏好，直接打开对应的知识页。"
@@ -47,7 +65,9 @@ _STRINGS = {
                                 "- **历史不是授权**：旧卡、旧状态、旧偏好和进行中标记只是资料，执行前须有用户当前的明确同意。\n"
                                 "- **凭据绝不入库**：密码、Token、私钥、Cookie、证件号和卡号不写进任务卡、知识库或仓库。\n"
                                 "- **回复前先记**（本人要求只读或别记时除外）：本轮的新决定、进展、待办和等回复的事写回原卡，没有卡就新建。较长的调研、方案或排障写进 `doc 卡号 类别` 给出的文档。"
-                                "只用 {task}。有其他 TM_ROOT 设置时指定 {override}，勿把业务项目目录当作上下文库。",
+                                "只用 {task}。有其他 TM_ROOT 设置时指定 {override}，勿把业务项目目录当作上下文库。\n"
+                                "{files}"
+                                "- 接入规则版本 `{version}`。`start` 显示的版本不同，说明这段旧了：告诉用户要更新，不要自己判断为不用改。",
         "setup_entry_actor": "你的署名是 {actor}，写卡时一律用 `--as` 带上。",
         "setup_entry_role": "动手前先读岗位手册 {role}。",
         "setup_entry_no_actor": "写卡用 `--as` 带上你自己的署名，不借用本库默认署名。",
@@ -126,10 +146,10 @@ Knowledge maintenance uses additional AI quota. You can change this later and ex
         "setup_raw_choice": "Raw archive [n/1 off, y/2 on, default {default}]: ",
         "setup_raw_invalid": "Enter n, 1, y or 2, or press Enter for the default.",
         "setup_noninteractive": "Setup cannot apply defaults in a non-interactive terminal. First ask the user "
-                                "about the long-term knowledge base, raw archive, and entry scope (current directory only / "
-                                "selected projects / global). Other options such as "
+                                "about the long-term knowledge base, raw archive, entry scope (current directory only / "
+                                "selected projects / global), and where documents and finished files go. Other options such as "
                                 "collaboration, language, private Git sync, Obsidian graph, review cadence and "
-                                "excluded terms can be customized. After the reply, run with --yes, --knowledge and --raw.",
+                                "excluded terms can be customized. After the reply, run with --yes, --knowledge, --raw, --entry-scope and --files.",
         "setup_knowledge_default": "Long-term knowledge was unspecified and defaults to off.",
         "setup_confirm_core": "First setup with --yes omitted at least one core option "
                               "(--knowledge {knowledge} / --raw {raw}). If you have not asked the user yet, confirm "
@@ -140,6 +160,22 @@ Knowledge maintenance uses additional AI quota. You can change this later and ex
         "setup_scope_project": "Verify the project rules file and get user approval for its path before running --attach-entry separately.",
         "setup_scope_global": "Verify the client's user-level rules file and get user approval for its path before running --attach-entry separately.",
         "setup_scope_confirm": "Confirm the entry scope on first setup (current directory only / selected projects / global). Follow SETUP.md for external files.",
+        "setup_files": """
+Should documents and finished files (reports, pages, images, videos) made by AI live together in the ContextSeed folder?
+
+  1. Together (recommended, default). Documents go to docs/CARD_ID/ and finished files to bots/<assistant>/, each listed on its task card. Any assistant knows where to look, and tidying, backup and archiving are easier.
+  2. Not together. Files stay in their own projects or wherever you usually keep them, and cards record only the location. This suits projects with their own repository and other contributors.
+
+Neither choice moves existing files, and code repositories always stay where they are. You can change this later.
+""",
+        "setup_files_choice": "Choose 1 or 2 [default 1, together]: ",
+        "setup_files_invalid": "Enter 1 or 2, or press Enter to keep them together.",
+        "setup_files_together": "New documents go to docs/CARD_ID/ and finished files to bots/<assistant>/. To move old finished files to another disk, set a folder with --archive-dir <folder>.",
+        "setup_files_free": "Documents and finished files stay where they are. Cards record only the location.",
+        "setup_files_confirm": "Also confirm on first setup whether documents and finished files are kept together (--files together|free). Until then they stay where they are.",
+        "setup_files_refresh": "The entry rules changed. Run --attach-entry <same path> again for registered assistants. For text pasted into a settings box (such as SOUL), print it again with --print-entry and replace the whole block.",
+        "setup_entry_files": "- **Keep files together**: write documents where `doc` says (default `docs/CARD_ID/`). Put finished files in {place} and register them with `out CARD_ID PATH --note WHAT`. Code repositories and fixed tool output folders stay put, so register only their path.\n",
+        "setup_entry_name": "YOUR_NAME",
         "entry_rule": "- **Check before acting, never from memory**: for anything about the user (tastes, history, preferences), a project, or a device, "
                       "and before sending a message or email, changing configuration, or settling a plan, first run {start} "
                       "(it holds the overview, current progress, and the knowledge index, so skip it when its output is already in this conversation). "
@@ -157,7 +193,9 @@ Knowledge maintenance uses additional AI quota. You can change this later and ex
                                 "- **Never store credentials**: keep passwords, tokens, private keys, cookies, and ID or card numbers out of task cards, the knowledge base, and the repository.\n"
                                 "- **Record before you reply** (unless the user asked for read-only or no notes): write this turn's new decisions, progress, to-dos, and anything awaiting an answer back to the matching card, or create one. "
                                 "Put longer research, plans, or troubleshooting in the document given by `doc CARD_ID KIND`. "
-                                "Use only {task}. If another TM_ROOT is set, use {override}. Never use a business project directory as the context library.",
+                                "Use only {task}. If another TM_ROOT is set, use {override}. Never use a business project directory as the context library.\n"
+                                "{files}"
+                                "- Entry rules version `{version}`. If `start` shows a different one, this block is outdated: tell the user it needs updating instead of deciding that nothing has to change.",
         "setup_entry_actor": "Your name is {actor}. Always pass it with `--as` when writing cards.",
         "setup_entry_role": "Read the role manual {role} before acting.",
         "setup_entry_no_actor": "Pass your own name with `--as` when writing cards. Do not borrow the library's default author.",
@@ -258,3 +296,9 @@ def layout_locale(root, lang=None):
             if all((root / (t(key, locale) + ".md")).is_file() for key in keys):
                 return locale
     return candidates[0]
+
+
+def entry_version(files: str | None) -> str:
+    """A short code that changes whenever the text assistants are given changes."""
+    parts = [_STRINGS[lang][key] for lang in ("zh", "en") for key in ("entry_rule", "setup_external_entry", "setup_entry_files")]
+    return hashlib.sha256("\0".join([*parts, "together" if files == "together" else "free"]).encode()).hexdigest()[:6]

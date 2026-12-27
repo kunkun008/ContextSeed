@@ -59,7 +59,7 @@ You need Python 3.11 or later, and an AI assistant that can read and write local
 
 > Read SETUP.md and help me install ContextSeed in English. Ask me about everything I need to decide first, and wait for my answers before doing anything.
 
-For now it asks whether you want a long-term knowledge base, whether to keep original conversations, and which folders it should work in. If conversations are to be exported, it also asks which ones. More options may add more questions later. All of it is up to you and can be changed afterwards.
+For now it asks whether you want a long-term knowledge base, whether to keep original conversations, which folders it should work in, and whether documents and finished files should be kept together. If conversations are to be exported, it also asks which ones. More options may add more questions later. All of it is up to you and can be changed afterwards.
 
 **3. Try it with something real you are working on.** Pick something unfinished and talk to your assistant as usual: how far it got, what is decided, what should be left alone for now. Then open a new conversation and ask: “Where does this stand, and what should happen next?” If the answer is right, you are connected.
 

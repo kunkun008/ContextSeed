@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import kb_locale  # noqa: E402
 from test_v22_setup_and_raw import BASE, WorkspaceTest  # noqa: E402
 
-CORE = ("--knowledge", "cards", "--raw", "off", "--entry-scope", "global")
+CORE = ("--knowledge", "cards", "--raw", "off", "--entry-scope", "global", "--files", "free")
 
 
 def run_printed(case, command, cwd, **options):
