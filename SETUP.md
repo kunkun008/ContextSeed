@@ -55,12 +55,72 @@
 
 在 Codex、Claude Code 等带目录沙盒的客户端里，跨项目读写外部 `ContextSeed/` 可能需要用户放行，或把 `ContextSeed/` 加入客户端允许目录。接入后在预期作用范围内开新对话，验证助手能按指针读取入口、查到测试卡。
 
-## 升级以后
+## 更新到新版
+
+用户把这句话发给 AI 就行，换上自己的路径：
+
+> 读新版文件夹里 SETUP.md 的「更新到新版」，把我在 <现在的 ContextSeed 路径> 的库更新到这一版。先告诉我会换哪些文件、我自己改过哪些，等我同意再动手。
+
+下面是给 AI 的步骤。不要把新版整个盖到旧库上，也不要在新文件夹里重新安装再搬记录。
+
+**1. 准备三个文件夹**
+
+- 现在的库：下面叫「库」。看 `VERSION` 记下现在的版本。
+- 新版：从 [Releases](https://github.com/kunkun008/ContextSeed/releases) 下载，解压到库外面。
+- 旧版原件：下载和库同一版本的压缩包，也解压到库外面，用来看出哪些文件是用户自己改过的。找不到这一版就跳过，改为逐个比较库和新版。
+
+**2. 备份**
+
+请用户先停下其他正在写这个库的 AI 和定时任务，用了私有 Git 的先 `sync`。再把整个库复制到库外面，连同隐藏文件（`.git`、`.tm-local.json`）。`bots/` 太大可以不复制，更新不会动里面的成品。
+
+**3. 列出要换的文件，给用户看**
+
+运行 `git diff --no-index --name-status <旧版原件> <库>`，标 `M` 的程序文件就是用户改过的。按下表分好，说清楚换哪些、合并哪些，等用户同意。
+
+| 怎么处理 | 文件 |
+|---|---|
+| **直接换成新版** | `tools/`、`adapters/`、`templates/`、`tests/`、`README.md`、`README.en.md`、`SETUP.md`、`GUIDE.md`、`CHANGELOG.md`、`TESTING.md`、`VERSION`、`LICENSE`、`.gitattributes`、`docs/` 第一层的 `.md` 和 `docs/images/`、`raw/README.md`、`raw/guides/`、`bots/README.md`、`agents/AGENT.template.md` |
+| **改过就合并，没改过直接换** | `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`、`.gitignore`、`agents/kb/AGENT.md` |
+| **不要动** | `tasks/`、`knowledge/`、`raw/` 里的其他内容、`docs/<卡号>/`、`bots/` 里的成品、`artifacts/`、用户自己的 `agents/<短名>/`、`INDEX.md`、`.tm-local.json` |
+
+新版带的示例（`tasks/`、`docs/demo-*`、`bots/demo/`、`agents/daily/`、`agents/netadmin/`）不要复制进去。“直接换”的文件如果用户改过，先说明改了什么、换了会丢什么，由用户决定。
+
+**4. 换文件**
+
+- 文件夹是把新版的文件逐个盖过去，不要先删整个文件夹，里面可能有用户自己加的文件。
+- 三份入口文件这样合并：以新版 `AGENTS.md` 为底，把用户自己加的规矩补回去，和新规则冲突的问用户。然后把它原样复制成 `CLAUDE.md` 和 `GEMINI.md`，三份必须一样。之前用短 `GEMINI.md` 的，保留原来那份。
+- `.gitignore` 和 `agents/kb/AGENT.md` 同样以新版为底，补回用户加的内容。
+
+**5. 在库里运行并核对**
+
+    python3 tools/setup.py --show
+    python3 tools/setup.py --yes --lang "<原来的语言>"
+    python3 tools/tm.py check
+    python3 tools/tm.py start
+
+`--show` 里的 `ask_before_setup` 是还没问过用户的选择，新版可能多出来几项，例如文档和成品放哪里。问清楚后再加上对应的选项，例如 `--files together`。`--lang` 会把入口文件的语言改回原来的。再用 `find` 找一张用户熟悉的卡，确认记录都在。
+
+从 2.2 或更早更新，还有两处要补：
+
+- 旧版不记得接入过哪些规则文件，`--verify` 会显示还没有登记。问用户在哪些项目或客户端接入过，逐个重新运行 `--attach-entry`。
+- 开了知识库却提示没有全局速览页，就在知识库目录新建 `全局速览.md`（非中文库为 `Overview.md`），开头照其他知识页写 `summary`、`aliases`、`status`、`updated`，正文只放用户确认过的偏好和红线。
+
+**6. 更新接入块**
+
+照下面「升级以后」做。这一步最容易漏，漏了 AI 会继续按旧规则做事。
+
+**7. 用了私有 Git 或多台设备**
+
+`sync` 不会提交程序文件。先用 `git status` 核对，再 `git add` 刚换的文件并提交，然后 `sync`。其他设备 `sync` 后就有新程序，但每台设备的选择和接入块是分开的，第 5、6 步要在每台设备各做一遍。所有设备都更新完再继续写卡，避免新旧版本混用。
+
+**出问题时**，从备份把换过的程序文件和 `.tm-local.json` 放回去，再重新登记接入块。不要用整个备份盖回去，更新后新写的任务卡会丢。确认正常用了几天，再问用户要不要删备份。
+
+### 升级以后
 
 只更新文件夹，不会改到贴在别处的接入块。每次升级都做这三步，不要凭“看起来没变”就告诉用户不用改：
 
 1. 运行 `python3 tools/setup.py --verify`。登记过的规则文件和自动送入，过期的会列出来，用原路径重新运行 `--attach-entry` 或 `--attach-hook`。
-2. 贴在设置框里的（例如 OpenMausBot 的 SOUL），`--verify` 查不到，要自己比对。接入块最后一行有「接入规则版本」，和 `--verify`、`tm.py start` 显示的不同，或者根本没写版本，就是旧的。用 `python3 tools/setup.py --print-entry --actor <署名> --role <岗位短名>` 重新打印，整段替换旧的，每个助手各换一次。助手自己不能改设置时，把打印的内容交给用户去贴。
+2. 贴在设置框里的（例如 OpenMausBot 的 SOUL），`--verify` 查不到，要自己比对。接入块最后一行有「接入规则版本」，和 `--verify`、`tm.py start` 显示的不同，或者根本没写版本，就是旧的。用 `python3 tools/setup.py --print-entry --actor <署名> --role <岗位短名>` 重新打印，从 `contextseed:entry:start` 到 `contextseed:entry:end` 整段替换旧的，设置框里的其他内容不动，每个助手各换一次。更早的版本没有这两行标记，就找出讲 ContextSeed 或任务卡查法的那几段换掉。换完开一个新对话才会生效。助手自己不能改设置时，把打印的内容交给用户去贴。
 3. 顺便看设置里有没有和新规则打架的旧话，例如“普通问答不读盘”“先查知识库再查任务卡”，有就请用户删掉。
 
 `--show` 里 `files` 是空的，说明这个库还没选过文档和成品放哪里。找机会问用户，没选之前一切照旧。选了或改了这一项，接入块也会变，同样要更新。

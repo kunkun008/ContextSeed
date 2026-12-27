@@ -67,6 +67,14 @@ Do not make something up just to test it. Made-up content gets recorded too, and
 
 Adding another assistant does not need a second installation. Connect it to the same folder, as described in [Setup](SETUP.md).
 
+### Updating to a new version
+
+Download the new version and unzip it into another new folder, not over the one you are using. Then send your assistant this, with your own path:
+
+> Read “更新到新版” (updating to a new version) in SETUP.md in the new folder, and update my library at <current ContextSeed path> to this version. Tell me first, in English, which files you will replace and which ones I changed myself, and wait for my approval.
+
+Your task cards, knowledge base, and settings stay. **Rules pasted into a settings box such as SOUL do not update by themselves.** Your assistant gives you a new block. Replace the whole old one, once for each assistant, then start a new conversation.
+
 ## How it works
 
 You talk as usual and learn no commands. The assistants do the recording and the looking up.
