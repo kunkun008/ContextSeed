@@ -189,7 +189,17 @@ class SetupExtensions(WorkspaceTest):
             self.assertIn(name, options["search"])
         self.assertEqual(options["colorGroups"], [{"query": "sample"}])
         self.assertEqual(options["custom"], 17)
-        self.assertEqual(plugin.read_bytes(), b'["sample"]')
+        self.assertEqual(json.loads(plugin.read_bytes()), ["sample", "category-graph"])
+        installed = self.kb / ".obsidian/plugins/category-graph"
+        shipped = BASE / "tools/obsidian/category-graph"
+        for name in ("manifest.json", "main.js"):
+            self.assertEqual((installed / name).read_bytes(), (shipped / name).read_bytes())
+        self.assertEqual(json.loads((installed / "manifest.json").read_bytes())["id"], "category-graph")
+        # 重跑会更新插件，不会重复启用
+        (installed / "main.js").write_text("old", encoding="utf-8")
+        self.setup_cli("--obsidian")
+        self.assertEqual((installed / "main.js").read_bytes(), (shipped / "main.js").read_bytes())
+        self.assertEqual(json.loads(plugin.read_bytes()), ["sample", "category-graph"])
         cursor.write_bytes(b'{"format":1,"sources":{"synthetic":{"last_since_ms":100}}}')
         before = (cursor.read_bytes(), graph.read_bytes())
         self.setup_cli()

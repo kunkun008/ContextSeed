@@ -850,6 +850,9 @@ def append_knowledge_entry(root, locale, lang):
     return True
 
 
+OBSIDIAN_PLUGIN = "category-graph"
+
+
 def configure_obsidian(path):
     existing = json.loads(path.read_bytes()) if path.exists() else {}
     if not isinstance(existing, dict):
@@ -861,6 +864,23 @@ def configure_obsidian(path):
     }
     if desired != existing:
         kb_sync.atomic_bytes(path, (json.dumps(desired, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+
+
+def install_obsidian_plugin(kb_root):
+    """把图谱分堆插件放进知识库并启用；别的插件和它们的设置不动。"""
+    listing = kb_sync.safe_path(kb_root, ".obsidian/community-plugins.json")
+    enabled = json.loads(listing.read_bytes()) if listing.exists() else []
+    if not isinstance(enabled, list):
+        raise ValueError("Obsidian community-plugins.json 须为 JSON 列表。")
+    for name in ("manifest.json", "main.js"):
+        source = (Path(__file__).resolve().parent / "obsidian" / OBSIDIAN_PLUGIN / name).read_bytes()
+        target = kb_sync.safe_path(kb_root, f".obsidian/plugins/{OBSIDIAN_PLUGIN}/{name}")
+        if not target.exists() or target.read_bytes() != source:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            kb_sync.atomic_bytes(target, source)
+    if OBSIDIAN_PLUGIN not in enabled:
+        kb_sync.atomic_bytes(listing, (json.dumps(enabled + [OBSIDIAN_PLUGIN], ensure_ascii=False, indent=2)
+                                       + "\n").encode("utf-8"))
 
 
 def main() -> None:
@@ -881,7 +901,7 @@ def main() -> None:
     ap.add_argument("--raw-since", metavar="日期", help="配合 --raw-auto：从哪天的对话开始存，默认从现在起")
     ap.add_argument("--raw-review-since", metavar="日期", help="配合 --raw-auto：更早的只存不核对，适合以前已经整理过的")
     ap.add_argument("--review-cadence", choices=("session", "weekly", "manual"), help="整理频率偏好")
-    ap.add_argument("--obsidian", action="store_true", help="显式配置 Obsidian 图谱")
+    ap.add_argument("--obsidian", action="store_true", help="配置 Obsidian 图谱，并装上按类别分堆、上色的插件")
     ap.add_argument("--exclude",action="append",help="本机不允许记录的字面词，重复传入多个。不要传秘密。")
     ap.add_argument("--show",action="store_true",help="只读显示设置概况")
     ap.add_argument("--remote", help="配置私有 Git 远端地址")
@@ -1101,6 +1121,7 @@ def main() -> None:
                     initialize_knowledge(kb_root, locale)
                     if graph is not None:
                         configure_obsidian(graph)
+                        install_obsidian_plugin(kb_root)
                     if baseline:
                         import context
                         history = kb_sync.safe_path(kb_root, ".agent-work/history.json")

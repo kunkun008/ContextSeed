@@ -1,0 +1,9 @@
+{
+  "id": "category-graph",
+  "name": "ContextSeed 图谱分堆",
+  "version": "1.0.0",
+  "minAppVersion": "1.5.0",
+  "description": "关系图谱按类别分堆、上色，放大首页和分类页。只改显示，不读写笔记，不联网。Groups and colours the graph by top-level folder.",
+  "author": "ContextSeed",
+  "isDesktopOnly": false
+}
