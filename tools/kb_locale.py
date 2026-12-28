@@ -21,10 +21,10 @@ _STRINGS = {
         "setup_knowledge_choice": "请选择 1、2 或 3 [默认 1 关闭]：",
         "setup_knowledge_invalid": "没有这个选项，请输入 1、2 或 3，直接回车为关闭。",
         "setup_raw": "是否开启本机原文层（raw/）？开启后可以按锚点只读回查前后文。"
-                     "若当前客户端没有内置适配器，可让 AI 对照 adapters/README.md 的 9 字段统一 JSONL 协议，找只读导出方案。",
+                     "Claude Code、Codex、Antigravity CLI、OpenCode、Mira、Alma、OpenMausBot 的对话有内置导出；其他软件可让 AI 对照 adapters/README.md 的 9 字段统一 JSONL 协议，找只读导出方案。",
         "setup_raw_choice": "原文层 [n/1 关闭，y/2 开启，默认 {default}]：",
         "setup_raw_invalid": "请输入 n、1、y 或 2，直接回车采用默认值。",
-        "setup_noninteractive": "非交互终端不能直接套用默认值初始化。请先在对话里向用户确认长期知识库、原文层、接入范围（仅当前目录 / 仅指定项目 / 全局生效），以及文档和成品放哪里。"
+        "setup_noninteractive": "非交互终端不能直接套用默认值初始化。请把问题直接写在回复里并等用户回话（不要用会超时跳过的提问工具），确认长期知识库、原文层、接入范围（仅当前目录 / 仅指定项目 / 全局生效），以及文档和成品放哪里。"
                                 "其余项（协作方式、语言、私有 Git 同步、Obsidian 图谱、整理频率、禁记词）可按需自定义。"
                                 "得到回复后再带 --yes、--knowledge、--raw、--entry-scope 和 --files 执行。",
         "setup_knowledge_default": "长期知识库未指定，已按默认关闭。",
@@ -33,8 +33,8 @@ _STRINGS = {
         "setup_scope_choice": "接入范围 [1 仅当前目录（默认），2 仅指定项目，3 全局生效]：",
         "setup_scope_invalid": "请输入 1、2 或 3，直接回车为仅当前目录。",
         "setup_scope_local": "接入范围为仅当前目录。切到其他项目目录后，助手不会自动看到 ContextSeed。",
-        "setup_scope_project": "接入指定项目时，请先核实并取得用户对项目规则文件路径的同意，再单独运行 --attach-entry。",
-        "setup_scope_global": "全局接入时，请先核实并取得用户对客户端用户级规则文件路径的同意，再单独运行 --attach-entry。",
+        "setup_scope_project": "库已装好，但还没有接入任何 AI。接着运行：{python} tools/setup.py --connect auto --entry-scope project --project <发起安装时打开的目录>，再 --verify。这一步没做完，不要告诉用户装好了。",
+        "setup_scope_global": "库已装好，但还没有接入任何 AI。接着运行：{python} tools/setup.py --connect auto --entry-scope global，再 --verify。这一步没做完，不要告诉用户装好了。",
         "setup_scope_confirm": "首次安装还须确认接入范围（仅当前目录 / 仅指定项目 / 全局生效）。外部接入按 SETUP.md 单独执行。",
         "setup_files": """
 AI 写的文档和做出来的成品（报告、网页、图片、视频），要不要集中放在 ContextSeed 目录里？
@@ -150,11 +150,11 @@ Knowledge maintenance uses additional AI quota. You can change this later and ex
         "setup_knowledge_choice": "Choose 1, 2 or 3 [default 1, off]: ",
         "setup_knowledge_invalid": "Enter 1, 2 or 3, or press Enter to leave it off.",
         "setup_raw": "Enable the local raw archive (raw/) for read-only context lookup by message anchor? "
-                     "If your client has no built-in adapter, ask your AI to use the nine-field JSONL schema in "
-                     "adapters/README.md to find a read-only export method.",
+                     "Claude Code, Codex, Antigravity CLI, OpenCode, Mira, Alma and OpenMausBot have built-in export; "
+                     "for other apps ask your AI to use the nine-field JSONL schema in adapters/README.md to find a read-only export method.",
         "setup_raw_choice": "Raw archive [n/1 off, y/2 on, default {default}]: ",
         "setup_raw_invalid": "Enter n, 1, y or 2, or press Enter for the default.",
-        "setup_noninteractive": "Setup cannot apply defaults in a non-interactive terminal. First ask the user "
+        "setup_noninteractive": "Setup cannot apply defaults in a non-interactive terminal. Ask in your reply text and wait (no prompt tool that can time out). Ask the user "
                                 "about the long-term knowledge base, raw archive, entry scope (current directory only / "
                                 "selected projects / global), and where documents and finished files go. Other options such as "
                                 "collaboration, language, private Git sync, Obsidian graph, review cadence and "
@@ -166,8 +166,8 @@ Knowledge maintenance uses additional AI quota. You can change this later and ex
         "setup_scope_choice": "Entry scope [1 current directory only (default), 2 selected projects, 3 global]: ",
         "setup_scope_invalid": "Enter 1, 2 or 3, or press Enter for current directory only.",
         "setup_scope_local": "The entry applies to this directory only. Assistants in other projects will not automatically see ContextSeed.",
-        "setup_scope_project": "Verify the project rules file and get user approval for its path before running --attach-entry separately.",
-        "setup_scope_global": "Verify the client's user-level rules file and get user approval for its path before running --attach-entry separately.",
+        "setup_scope_project": "The library is installed but no AI is connected yet. Next run: {python} tools/setup.py --connect auto --entry-scope project --project <folder the user started from>, then --verify. Until that succeeds, do not tell the user it is set up.",
+        "setup_scope_global": "The library is installed but no AI is connected yet. Next run: {python} tools/setup.py --connect auto --entry-scope global, then --verify. Until that succeeds, do not tell the user it is set up.",
         "setup_scope_confirm": "Confirm the entry scope on first setup (current directory only / selected projects / global). Follow SETUP.md for external files.",
         "setup_files": """
 Should documents and finished files (reports, pages, images, videos) made by AI live together in the ContextSeed folder?

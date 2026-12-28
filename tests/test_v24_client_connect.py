@@ -1,9 +1,11 @@
 """One command connects a client: rule file, the narrowest grant, the start overview. All of it reversible."""
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tomllib
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
@@ -38,6 +40,22 @@ class Grants(unittest.TestCase):
         for body in (b'sandbox_mode = "read-only"\n', b'default_permissions = "x"\n'):
             with self.assertRaises(client_connect.Manual):
                 client_connect.grant("codex", body, Path("/srv/lib"))
+
+
+class PythonCommand(unittest.TestCase):
+    def test_the_plain_name_is_kept_when_it_is_new_enough(self):
+        done = subprocess.CompletedProcess([], 0)
+        with mock.patch("shutil.which", return_value="/usr/bin/python"), mock.patch("subprocess.run", return_value=done):
+            self.assertIn(client_connect.python_command(), ("python", "python3"))
+
+    def test_an_old_or_missing_system_python_is_not_written_into_the_commands(self):
+        old = subprocess.CompletedProcess([], 1)
+        for found, result in (("/usr/bin/python", old), (None, old)):
+            with mock.patch("shutil.which", return_value=found), mock.patch("subprocess.run", return_value=result), \
+                    mock.patch.object(sys, "executable", "/srv/runtime/python.exe"):
+                self.assertEqual(client_connect.python_command(), "/srv/runtime/python.exe")
+                allow = client_connect.grants("claude", Path("/srv/lib"))["allow"]
+                self.assertIn('Bash(/srv/runtime/python.exe "/srv/lib/tools/tm.py" *)', allow)
 
 
 class Connect(WorkspaceTest):
@@ -75,6 +93,12 @@ class Connect(WorkspaceTest):
         self.run_cli("setup.py", "--disconnect", "claude")
         data = json.loads(settings.read_text(encoding="utf-8"))
         self.assertEqual((data["model"], data["permissions"]), ("m", {"allow": ["Read(//x/**)"]}))
+
+    def test_installing_alone_is_reported_as_not_connected(self):
+        out = self.setup_cli("--knowledge", "cards", "--entry-scope", "global").stdout
+        self.assertEqual(json.loads(self.run_cli("setup.py", "--show").stdout)["connected"], [])
+        self.run_cli("setup.py", "--connect", "codex")
+        self.assertEqual(json.loads(self.run_cli("setup.py", "--show").stdout)["connected"], ["codex"])
 
     def test_a_preview_writes_nothing(self):
         before = self.snapshot()

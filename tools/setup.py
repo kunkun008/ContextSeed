@@ -233,7 +233,8 @@ def entry_pointer(lang: str, actor: str | None = None, role: str | None = None, 
         catalog = overview.with_name(kb_locale.t("kb_catalog", kb_locale.layout_locale(overview.parent, lang)) + ".md")
         pages = kb_locale.t("setup_entry_pages", lang, overview=markdown_code(overview.as_posix()),
                             catalog=markdown_code(catalog.as_posix()), current=pages)
-    task = f'python3 "{quoted}/tools/tm.py"'
+    python = client_connect.python_command()
+    task = f'{python} "{quoted}/tools/tm.py"'
     rule = kb_locale.t("entry_rule", lang, start=markdown_code(f"{task} start"), pages=pages,
                        find=markdown_code(f'{task} find {kb_locale.t("setup_entry_find", lang)}'))
     mode, files = tm.settings().get("files"), ""
@@ -248,7 +249,7 @@ def entry_pointer(lang: str, actor: str | None = None, role: str | None = None, 
                        entry=markdown_code(root + "/AGENTS.md"),
                        identity=("" if kb_locale.resolve_locale(lang) == "zh" else " ").join(identity),
                        task=markdown_code(task),
-                       context=markdown_code(f'python3 "{quoted}/tools/context.py"'),
+                       context=markdown_code(f'{python} "{quoted}/tools/context.py"'),
                        override=markdown_code(f'TM_ROOT="{quoted}"')).encode("utf-8")
 
 
@@ -297,7 +298,7 @@ OWN_HOOK = re.compile(r"tm\.py['\"]? start --json\b")
 def session_hook(target: Path) -> dict:
     """Claude Code, Codex and Gemini CLI read the same shape and all accept the same answer."""
     quoted = re.sub(r'([\\$"`])', r'\\\1', ROOT.as_posix())
-    hook = {"type": "command", "command": f'{"python" if os.name == "nt" else "python3"} "{quoted}/tools/tm.py" start --json'}
+    hook = {"type": "command", "command": f'{client_connect.python_command()} "{quoted}/tools/tm.py" start --json'}
     if target.name == "hooks.json":  # Codex shortens anything above 2,500 tokens unless told otherwise.
         hook["additionalContextLimit"] = 8000
     return hook
@@ -1338,6 +1339,7 @@ def main() -> None:
                        entry_scope=cfg.get("entry_scope"), files=cfg.get("files"), archive_dir=cfg.get("archive_dir"),
                        entry_version=kb_locale.entry_version(cfg.get("files")), attached_entries=list(attached_entries(cfg).values()),
                        attached_hooks=attached_hooks(cfg),
+                       connected=sorted({row["client"] for row in connections(cfg)}),
                        raw=cfg.get("raw", "off"), exclusions=len(cfg.get("exclude", [])),
                        raw_sources=cfg.get("raw_sources", []), raw_exclude=cfg.get("raw_exclude", []),
                        raw_auto=cfg.get("raw_auto", {}), knowledge_git=bool(tm.knowledge_in_git()),
@@ -1497,7 +1499,7 @@ def main() -> None:
             print(kb_locale.t("setup_knowledge_default", lang))
         print(kb_locale.t("setup_confirm_core", lang, knowledge=knowledge, raw=raw))
     if first_setup:
-        print(kb_locale.t("setup_scope_" + (entry_scope or "confirm"), lang))
+        print(kb_locale.t("setup_scope_" + (entry_scope or "confirm"), lang, python=client_connect.python_command()))
     if first_setup or files:
         print(kb_locale.t("setup_files_" + (files or "confirm"), lang))
     if not first_setup and old_rules != kb_locale.entry_version(cfg.get("files")):

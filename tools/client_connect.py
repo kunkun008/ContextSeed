@@ -10,6 +10,9 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import sys
 import tomllib
 
 CLIENTS = ("claude", "codex", "agy", "opencode")
@@ -29,6 +32,23 @@ class Manual(ValueError):
 def detect(env=None) -> list[str]:
     env = os.environ if env is None else env
     return [client for client, names in MARKERS.items() if any(env.get(name) for name in names)]
+
+
+def python_command() -> str:
+    """How generated commands start Python: the plain name, or this interpreter's own path when the
+    plain name is missing or older than 3.11 (an old system Python beside a private newer one)."""
+    name = "python" if os.name == "nt" else "python3"
+    if found := shutil.which(name):
+        try:
+            check = [found, "-c", "import sys; sys.exit(sys.version_info < (3, 11))"]
+            if subprocess.run(check, capture_output=True, timeout=20).returncode == 0:
+                return name
+        except (OSError, subprocess.SubprocessError):
+            pass
+    path = Path(sys.executable).as_posix()
+    if re.search(r"[^\w./:~+-]", path):
+        return '"' + re.sub(r'([\\$"`])', r'\\\1', path) + '"'
+    return path
 
 
 def client_home(client: str) -> Path:
@@ -102,7 +122,7 @@ def check_root(root: Path) -> str:
 def grants(client: str, root: Path) -> dict[str, list[str]]:
     """What to add, as list name -> items."""
     text = check_root(root)
-    python = "python" if os.name == "nt" else "python3"
+    python = python_command()
     if client == "claude":
         # Claude Code writes an absolute path as //path, and C:/x as //c/x.
         absolute = "//" + re.sub(r"^([A-Za-z]):", lambda m: m[1].lower(), text).lstrip("/")

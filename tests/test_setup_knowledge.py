@@ -107,15 +107,15 @@ class SetupKnowledgeChoice(unittest.TestCase):
         self.assertNotIn("接入范围 [", r.stdout)
 
     @unittest.skipUnless(pty, "needs a POSIX terminal")
-    def test_interactive_external_scopes_defer_to_confirmed_path(self):
-        for number, kind in (("2", "项目规则文件"), ("3", "用户级规则文件")):
+    def test_interactive_external_scopes_say_the_client_is_not_connected_yet(self):
+        for number, kind in (("2", "--entry-scope project --project"), ("3", "--entry-scope global")):
             with self.subTest(scope=number):
                 (self.root / ".tm-local.json").unlink(missing_ok=True)
                 result = self.interactive(f"\n\n1\nn\n9\n{number}\n2\n\n")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("请输入 1、2 或 3，直接回车为仅当前目录", result.stdout)
                 self.assertIn(kind, result.stdout)
-                self.assertIn("同意，再单独运行 --attach-entry", result.stdout)
+                self.assertIn("还没有接入任何 AI", result.stdout)
                 self.assertNotIn(b"contextseed:entry:start", (self.root / "AGENTS.md").read_bytes())
 
     def test_noninteractive_setup_requires_confirmation_before_writing(self):
