@@ -320,6 +320,7 @@ class LocaleStrings(unittest.TestCase):
             "setup_files", "setup_files_choice", "setup_files_invalid", "setup_files_together", "setup_files_free",
             "setup_files_confirm", "setup_files_refresh", "setup_obsidian_ready", "setup_obsidian_skipped", "setup_entry_files", "setup_entry_name",
             "setup_entry_attached", "setup_entry_removed", "setup_entry_missing",
+            "setup_entry_note", "setup_entry_override", "setup_entry_elsewhere", "setup_demo_left",
             "setup_language", "setup_actor", "setup_remote", "setup_first", "setup_domain",
             "setup_next", "setup_baseline", "setup_baseline_invalid", "setup_entry",
             "kb_home", "kb_catalog", "kb_archive", "kb_changelog", "kb_pending", "kb_about",
@@ -328,6 +329,7 @@ class LocaleStrings(unittest.TestCase):
             "setup_entry_find", "setup_entry_overview", "setup_attach_first", "setup_keep_defaults",
             "setup_no_identity", "kb_overview", "kb_overview_summary", "kb_overview_text",
             "kb_communication", "kb_communication_summary", "kb_pending_text", "kb_rules",
+            "setup_entry_one_command", "connect_override", "connect_opencode_fallback",
         }
         self.assertEqual(set(kb_locale._STRINGS["zh"]), set(self.ZH) | setup_keys)
         self.assertEqual(set(kb_locale._STRINGS["en"]), set(self.EN) | setup_keys)

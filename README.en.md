@@ -51,7 +51,7 @@ The card records **why it became the seaside, “don’t book yet”, and who yo
 
 ## Get started in three steps
 
-You need Python 3.11 or later, and an AI assistant that can read and write local files and run commands, such as Claude Code, Codex, or Gemini CLI. It is confirmed to work in Claude Code. The other two can be connected but have not been fully tried yet.
+You need Python 3.11 or later, and an AI assistant that can read and write local files and run commands, such as Claude Code, Codex, or Gemini CLI. On Linux, installing, recording a card and exporting conversations have been tried end to end with Claude Code, Codex, Antigravity CLI and OpenCode, and with Mira and Alma through their local interfaces; Gemini CLI can be connected but has not been fully tried yet. After installing, run `python3 tools/setup.py --connect auto` once to set up your client's rule file and permissions.
 
 **1. [Download](https://github.com/kunkun008/ContextSeed/releases)** it, unzip it into a new folder, and open that folder with your assistant.
 
@@ -85,7 +85,7 @@ You talk as usual and learn no commands. The assistants do the recording and the
 
 - **Task cards are like fast thinking.** Written while working: how far it got, what is decided, what was tried and failed, what comes next. Most of what a handover needs is here.
 - **The knowledge base is like slow thinking** (optional). Sorted out every so often: recurring preferences, firm limits, and changes of mind become short pages, for assistants and for you.
-- **Original conversations are the evidence** (optional). Whatever was missed while talking can be recovered from them. Only conversations from OpenMausBot, an app for managing several AI assistants, can be exported automatically today.
+- **Original conversations are the evidence** (optional). Whatever was missed while talking can be recovered from them. Conversations from Claude Code, Codex, Antigravity CLI, OpenCode, Mira, Alma, and OpenMausBot (an app for managing several AI assistants) can be exported automatically.
 
 ![The knowledge base opened in Obsidian: a short page on the left, links between pages on the right. Fictional content](docs/images/obsidian.png)
 
@@ -115,7 +115,7 @@ If you use several assistants, and your work tends to run over days with changes
 
 **Works now**: carrying on across conversations and assistants; a long-term knowledge base; looking up which decision in the knowledge base stood on a given date; several assistants sharing one library; syncing between devices through your own private Git repository.
 
-**Not done yet**: exporting conversations from Codex, Claude Code, Cursor, Gemini, and ChatGPT; connecting web and phone apps; search by meaning; a task board; small-team collaboration; other kinds of devices that may come along.
+**Not done yet**: exporting conversations from Cursor, Gemini CLI, ChatGPT on the web, and others; connecting web and phone apps; search by meaning; a task board; small-team collaboration; other kinds of devices that may come along.
 
 The base library will stay small, and most new features will be optional plugins. See [all features](docs/FEATURES.md) for the full list.
 

@@ -8,6 +8,7 @@ from collections import defaultdict
 from datetime import datetime
 import functools
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -16,11 +17,35 @@ import kb_sync
 import raw_ref
 import tm
 
-APPS = ("openmausbot",)
+CLIENTS = ("claude", "codex", "agy", "opencode", "mira", "alma")  # Read from their own history files; chosen by folder.
+APPS = ("openmausbot", *CLIENTS)
 ADAPTERS = Path(__file__).resolve().parent.parent / "adapters"
 BATCH_LINES, BATCH_CHARS = 20, 6000
 LINE_CHARS = 1500
 SHORT = 30  # "可以" means nothing without the question it answers.
+
+
+def data_home(app: str, env=os.environ) -> Path:
+    """Where a client on this device keeps its history."""
+    home = Path(env.get("HOME") or Path.home())
+    if app == "claude":
+        return Path(env.get("CLAUDE_CONFIG_DIR") or home / ".claude")
+    if app == "codex":
+        return Path(env.get("CODEX_HOME") or home / ".codex")
+    if app == "agy":
+        return home / ".gemini" / "antigravity-cli"
+    if app == "mira":
+        return Path(env.get("MIRASIM_HOME") or home / ".mirasim")
+    shared = Path(env.get("XDG_DATA_HOME") or home / ".local" / "share")
+    if app == "opencode":
+        return shared / "opencode"
+    if env.get("ALMA_DATA_DIR"):
+        return Path(env["ALMA_DATA_DIR"])
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / "alma"
+    if sys.platform == "win32":
+        return Path(env.get("APPDATA") or home / "AppData" / "Roaming") / "alma"
+    return shared / "alma"
 
 
 def apps(cfg: dict) -> list[str]:
@@ -35,7 +60,8 @@ def export(cfg: dict) -> bool:
     complete = True
     for app in apps(cfg):
         sys.stdout.flush()
-        run = subprocess.run([sys.executable, "-B", "-I", str(ADAPTERS / f"export_{app}.py"), "--configured",
+        script = ["export_clients.py", "--app", app] if app in CLIENTS else [f"export_{app}.py"]
+        run = subprocess.run([sys.executable, "-B", "-I", str(ADAPTERS / script[0]), *script[1:], "--configured",
                               "--out-root", str(tm.ROOT / "raw")])
         complete = complete and run.returncode == 0
     return complete

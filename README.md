@@ -57,7 +57,7 @@ Codex 先读这件事的任务卡，就能这样接：
 
 ## 三步开始
 
-需要 Python 3.11 以上，和一个能读写本地文件、运行命令的 AI，例如 Claude Code、Codex 或 Gemini CLI。目前在 Claude Code 上确认过可用，另外两个能接入，但还没完整试过。
+需要 Python 3.11 以上，和一个能读写本地文件、运行命令的 AI，例如 Claude Code、Codex 或 Gemini CLI。Claude Code、Codex、Antigravity CLI、OpenCode 在 Linux 上试通过装好、记卡和导出对话，Mira 和 Alma 经本机接口试过；Gemini CLI 能接入，还没完整试过。装好库后运行一次 `python3 tools/setup.py --connect auto`，客户端的规则文件和放行权限会一起配好。
 
 **1. [下载](https://github.com/kunkun008/ContextSeed/releases)**，解压到一个新文件夹，用你的 AI 打开它。
 
@@ -89,7 +89,7 @@ Codex 先读这件事的任务卡，就能这样接：
 
 - **任务卡像快思考。** 边做边记：做到哪、定了什么、什么试过没用、下一步。接手一件事要知道的，主要都在这里。
 - **知识库像慢思考**（可选）。隔一阵整理一次，把反复出现的偏好、红线和想法的变化写成短文，给 AI 看，也给你自己看。
-- **对话原文是依据**（可选）。聊天时漏记的，整理时从原文里找回来。目前只能自动导出 OpenMausBot（一款管理多个 AI 助手的软件）的对话。
+- **对话原文是依据**（可选）。聊天时漏记的，整理时从原文里找回来。能自动导出 Claude Code、Codex、Antigravity CLI、OpenCode、Mira、Alma 和 OpenMausBot（一款管理多个 AI 助手的软件）的对话。
 
 ![用 Obsidian 打开的知识库：左边是一页短文，右边是页面之间的关系。内容为虚构](docs/images/obsidian.png)
 
@@ -125,7 +125,7 @@ Codex 先读这件事的任务卡，就能这样接：
 
 **现在能用**：换对话、换 AI 接着做；长期知识库；按日期回查知识库里当时的决定；几个 AI 共用；用你自己的私有 Git 仓库在多台设备间同步。
 
-**还没做好**：导出 Codex、Claude Code、Cursor、Gemini、ChatGPT 的对话；接入网页版和手机 App；按意思搜索；任务看板；小团队协作；未来可能的其他终端设备接入。
+**还没做好**：导出 Cursor、Gemini CLI、ChatGPT 网页版等的对话；接入网页版和手机 App；按意思搜索；任务看板；小团队协作；未来可能的其他终端设备接入。
 
 基础库会保持精简，新功能大多做成按需安装的插件。完整清单见[全部功能](docs/FEATURES.md)。
 

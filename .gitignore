@@ -11,6 +11,10 @@
 __pycache__/
 *.pyc
 
+# Written by `setup.py --connect`: paths of this device, and copies of client settings
+.claude/settings.local.json
+*.contextseed-bak-*
+
 # Older output folder, still ignored for existing libraries
 artifacts/
 

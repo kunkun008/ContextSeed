@@ -2,6 +2,27 @@
 
 每个版本先写为什么改，再写怎么改。2.3 只在内部试用，没有单独发布，改动都并进了 2.4。
 
+## v2.4.0-rc.7 · 2026-12-28（客户端一条命令接入，对话原文自动导出）
+
+**1. 一条命令接入客户端**
+
+- 为什么：装好库之后还要手改客户端设置，默认权限下不改就记不了卡。
+- 怎么改：`setup.py --connect claude|codex|agy|opencode|auto` 写规则文件、只放行本库和两个任务命令、登记开对话速览。改前备份，逐项列出改动，`--disconnect` 撤回，`--dry-run` 预览。
+
+**2. 六个编程客户端的对话可以自动导出**
+
+- 为什么：原文层只内置了 OpenMausBot。
+- 怎么改：新增 `adapters/export_clients.py`，`--raw-auto` 支持 `claude`、`codex`、`agy`、`opencode`、`mira`、`alma`，数据目录可用 `--raw-home` 指定。只有本人打的字算 `user`。限制见 `raw/guides/clients.md`。
+
+**3. 换客户端安装时的几处坑**
+
+- 为什么：在 Claude Code、Codex、Antigravity、OpenCode、Alma、Mira 上按新用户实测。有的助手装库时没带 `--clean-demo`，示例卡被当成进行中的事；Codex 被 `AGENTS.override.md` 或 `CODEX_HOME` 带偏时，`--verify` 仍报通过；沙盒里写卡失败只报 `OSError`。
+- 怎么改：安装命令示例都带 `--clean-demo`，首次安装漏带时打印提醒；`--attach-entry` 和 `--verify` 检查这两种读不到的情况；没有写入权限时说明原因和放行办法；SETUP.md 补上各客户端的规则文件位置和放行写法。
+
+只在 Linux 上实测过。Mira、Alma 的网页界面、编辑器扩展、桌面版、Windows、macOS 没试。
+
+**升级**：接入块不用换。已手动放行过的不用重做。用 `--connect` 前把 `.gitignore` 里新增的两行合并进自己的库。
+
 ## v2.4.0-rc.6 · 2026-12-28（图谱插件默认装好）
 
 **1. 开了知识库，就默认装上 Obsidian 图谱插件**

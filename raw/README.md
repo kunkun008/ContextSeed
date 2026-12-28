@@ -9,7 +9,8 @@ raw/
 ├── README.md                 # 本说明（本机目录约定与读原文操作规程）
 ├── cursors.json              # 各软件增量导出水位线（避免重复拉取）
 ├── guides/
-│   └── openmausbot.md        # OpenMausBot 导出与配置指导（首个适配软件）
+│   ├── clients.md            # Claude Code、Codex、Antigravity、OpenCode、Mira、Alma
+│   └── openmausbot.md        # OpenMausBot 导出与配置指导
 └── <source_app>/             # 按来源软件分目录，例如 openmausbot/、claude-code/
     └── YYYY-MM.jsonl         # 只追加（append-only）的 UTF-8 JSONL 原文流
 ```
@@ -18,7 +19,7 @@ raw/
 
 9 字段统一 JSONL 格式与过滤规范统一维护在 [adapters/README.md](../adapters/README.md)，本页不再重复抄写字段定义以免漂移。
 
-- **导出是整理的第一步**：由脚本完成，不用 AI，也不另设导出任务。用 `setup.py --raw-auto` 登记过的软件，每次 `context.py collect` 会先取新增对话再列入待整理。目前支持 OpenMausBot，见 [guides/openmausbot.md](guides/openmausbot.md)。
+- **导出是整理的第一步**：由脚本完成，不用 AI，也不另设导出任务。用 `setup.py --raw-auto` 登记过的软件，每次 `context.py collect` 会先取新增对话再列入待整理。支持 OpenMausBot（[guides/openmausbot.md](guides/openmausbot.md)），以及 Claude Code、Codex、Antigravity、OpenCode、Mira、Alma（[guides/clients.md](guides/clients.md)）。
 - **其他软件**：先按同一格式转成月文件，再用 `collect --feed` 导入。
 
 ## 3. 知识库开启「读原文」时的操作规程

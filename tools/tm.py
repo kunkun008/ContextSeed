@@ -3329,6 +3329,9 @@ def main() -> None:
     except Busy:
         die("别处正在推送，还没推完。请稍后再运行一次。", 4)
     except (OSError, ValueError, KeyError) as error:
+        if isinstance(error, OSError) and error.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+            die(f"没有写入权限：{error.filename or ROOT}。在带目录沙盒的客户端里，请批准这条命令，"
+                f"或把工作库 {ROOT} 加入允许写入的目录（见 SETUP.md「客户端权限」）。", 2)
         die("无法完成，请核对本地文件与格式：" + type(error).__name__,2)
 
 

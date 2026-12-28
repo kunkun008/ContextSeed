@@ -25,7 +25,9 @@ stable anchors and filtering without writing files. Keep the source history read
 
 - `export_openmausbot.py`: Read-only adapter for OpenMausBot exported thread directories or JSON files. Supports `--dry-run`, secret/private filtering, and incremental cursor tracking (`raw/cursors.json`). It uses the exclusions saved by `tools/setup.py --raw-exclude` and `--exclude`. With `--configured` it exports the bots chosen by `tools/setup.py --raw-auto openmausbot --raw-include ID` through the official `openmausbot export` command. `tools/context.py collect` runs that step by itself, so no separate export job is needed. One-to-one chats and group rooms are both covered.
 
-Adapters for other AI clients (Claude Code, Codex, Cursor, Gemini, ChatGPT exports) are intentionally left out until verified against each client's real export format.
+- `export_clients.py`: Read-only adapter for Claude Code, Codex, Antigravity CLI, OpenCode, Mira and Alma, read from each client's own history on this device. `user` means typed in that client: scripted runs, engines driven by another app, scheduled runs and subagents are not. `--configured` follows `tools/setup.py --raw-auto <app> --raw-include <folder|all>`; `--dry-run` writes nothing. What each client is read from, and the limits, are in [raw/guides/clients.md](../raw/guides/clients.md).
+
+Cursor, Gemini CLI and web exports (ChatGPT, Claude.ai, Takeout) have no adapter until one is verified against their real export format.
 
 ### 三来源历史重导
 

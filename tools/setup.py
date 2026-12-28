@@ -12,6 +12,7 @@ import re
 import shlex
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -19,6 +20,7 @@ from pathlib import Path
 ROOT = Path(os.environ.get("TM_ROOT", Path(__file__).resolve().parent.parent)).resolve()
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import client_connect
 import kb_lint
 import kb_locale
 import kb_merge  # noqa: E402
@@ -213,7 +215,7 @@ def overview_page() -> Path | None:
     return page if page.is_file() else None
 
 
-def entry_pointer(lang: str, actor: str | None = None, role: str | None = None) -> bytes:
+def entry_pointer(lang: str, actor: str | None = None, role: str | None = None, client: str | None = None) -> bytes:
     root = ROOT.as_posix()
     actor = tm.one_line(actor, "署名") if actor else None
     if any(mark.decode() in text for mark in (ENTRY_START, ENTRY_END, ENTRY_SEPARATOR)
@@ -238,6 +240,9 @@ def entry_pointer(lang: str, actor: str | None = None, role: str | None = None) 
     if mode == "together":
         name = role or (actor if actor and not re.search(r'[\\/:*?"<>|]|^\.', actor) else f'<{kb_locale.t("setup_entry_name", lang)}>')
         files = kb_locale.t("setup_entry_files", lang, place=markdown_code(f"{root}/bots/{name}/"))
+    # agy approves commands one rule at a time, so a chained command is refused whole.
+    if client == "agy":
+        rule += "\n" + kb_locale.t("setup_entry_one_command", lang)
     return kb_locale.t("setup_external_entry", lang, root=markdown_code(root), rule=rule,
                        files=files, version=kb_locale.entry_version(mode),
                        entry=markdown_code(root + "/AGENTS.md"),
@@ -252,7 +257,8 @@ def attached_entries(cfg: dict) -> dict[str, dict]:
     if not isinstance(rows, list) or any(not isinstance(row, dict) or not isinstance(row.get("path"), str)
                                          for row in rows):
         tm.die("本机设置中的接入记录不可读，先修复配置。", 2)
-    return {row["path"]: {k: row.get(k) for k in ("path", "actor", "role", "lang")} for row in rows}
+    return {row["path"]: {**{k: row.get(k) for k in ("path", "actor", "role", "lang")},
+                          **({"client": row["client"]} if row.get("client") else {})} for row in rows}
 
 
 def record_entries(changed: dict[str, dict | None], scope: str | None) -> None:
@@ -379,6 +385,27 @@ def attached_hooks(cfg: dict) -> list[str]:
     return rows
 
 
+def entry_notes(path: Path, lang: str) -> list[tuple[bool, str]]:
+    """Why an attached pointer may never be read, as far as files and variables can tell. True means it surely is not."""
+    notes, home = [], Path.home()
+    if path.name == "AGENTS.md":
+        override = path.with_name("AGENTS.override.md")
+        try:
+            body = override.read_bytes() if override.is_file() else b""
+        except OSError:
+            body = b""
+        if body.strip() and ENTRY_START not in body:
+            codex_homes = {home / ".codex", Path(os.environ.get("CODEX_HOME") or home / ".codex")}
+            shadowed = path.parent in {folder.resolve() for folder in codex_homes}
+            notes.append((shadowed, kb_locale.t("setup_entry_override", lang, path=override)))
+    for variable, folder, name in (("CODEX_HOME", ".codex", "AGENTS.md"), ("CLAUDE_CONFIG_DIR", ".claude", "CLAUDE.md")):
+        value = os.environ.get(variable)
+        if value and path == (home / folder / name).resolve() and Path(value).expanduser().resolve() != path.parent:
+            notes.append((False, kb_locale.t("setup_entry_elsewhere", lang, variable=variable,
+                                             target=Path(value).expanduser() / name)))
+    return notes
+
+
 def verify_access() -> bool:
     """Read-only check that the library and every attached assistant are still wired up."""
     problems, cfg = [], tm.settings()
@@ -412,16 +439,31 @@ def verify_access() -> bool:
         try:
             body = Path(path).read_bytes()
             current, found = update_entry(body, entry_pointer(row.get("lang") or cfg.get("language", "简体中文"),
-                                                              row.get("actor"), row.get("role")))
+                                                              row.get("actor"), row.get("role"), row.get("client")))
             attached = managed_entry_span(body.removeprefix(b"\xef\xbb\xbf")) is not None
             state = "接入正常" if current == body else "指针已过期，请重新运行 --attach-entry" if attached else "没有受管指针"
             report(current == body, f"{who}：{state}（{path}）")
+            for certain, text in entry_notes(Path(path), cfg.get("language", "简体中文")):
+                if certain:
+                    report(False, f"{who}：{text}")
+                else:
+                    print(f"· 提醒：{text}")
         except (OSError, ValueError) as exc:
             report(False, f"{who}：无法核对（{path}，{exc}）")
     if not rows:
         print("· 还没有登记外部助手（仅当前目录使用时属正常）")
     print(f"· 贴在设置框里的接入块（如 SOUL）这里查不到。当前规则版本 {kb_locale.entry_version(cfg.get('files'))}，"
           "贴着的版本不同或没写版本，就用 --print-entry 重新打印并整段替换")
+    for row in connections(cfg):
+        if not row.get("grant"):
+            continue
+        try:
+            body = Path(row["grant"]).read_bytes()
+            missing = client_connect.grant(row["client"], body, ROOT)[1]
+            report(not missing, f"{client_connect.NAMES[row['client']]}：放行范围" +
+                   ("在" if not missing else "缺项，请重新运行 --connect " + row["client"]) + f"（{row['grant']}）")
+        except (OSError, ValueError, KeyError) as exc:
+            report(False, f"放行范围无法核对（{row.get('grant')}，{exc}）")
     for path in attached_hooks(cfg):
         try:
             found = own_hooks(json.loads(Path(path).read_bytes().decode("utf-8-sig")))
@@ -436,7 +478,7 @@ def verify_access() -> bool:
 
 
 def manage_entries(paths: list[str], attach: bool, lang: str | None, actor: str | None = None,
-                   role: str | None = None, scope: str | None = None) -> None:
+                   role: str | None = None, scope: str | None = None, client: str | None = None) -> None:
     cfg = tm.settings()
     if attach and not cfg:
         raise ValueError(kb_locale.t("setup_attach_first", lang or "简体中文"))
@@ -456,8 +498,10 @@ def manage_entries(paths: list[str], attach: bool, lang: str | None, actor: str 
         previous = known.get(str(target), {})
         row = {"path": str(target), "actor": actor or previous.get("actor"), "role": role or previous.get("role"),
                "lang": lang or previous.get("lang")}
+        if client or previous.get("client"):
+            row["client"] = client or previous["client"]
         recorded[str(target)] = row if attach else None
-        pointer = entry_pointer(row["lang"] or default_lang, row["actor"], row["role"]) if attach else None
+        pointer = entry_pointer(row["lang"] or default_lang, row["actor"], row["role"], row.get("client")) if attach else None
         try:
             after, found = update_entry(before or b"", pointer)
         except ValueError as exc:
@@ -469,7 +513,229 @@ def manage_entries(paths: list[str], attach: bool, lang: str | None, actor: str 
             write_entry(path, target, before, after)
         result = "setup_entry_attached" if attach else "setup_entry_removed" if found else "setup_entry_missing"
         print(kb_locale.t(result, lang or default_lang, path=target))
+        if attach:
+            for _, text in entry_notes(target, lang or default_lang):
+                print(kb_locale.t("setup_entry_note", lang or default_lang, text=text))
     record_entries(recorded, scope)
+
+
+def connections(cfg: dict) -> list[dict]:
+    rows = cfg.get("connected", [])
+    if not isinstance(rows, list) or any(not isinstance(row, dict) or row.get("client") not in client_connect.CLIENTS
+                                         for row in rows):
+        tm.die("本机设置中的客户端接入记录不可读，先修复配置。", 2)
+    return rows
+
+
+def backup(path: Path, done: dict[Path, Path | None]) -> None:
+    """Keep the file as it was before this run. Client settings may hold keys, so the copy is private."""
+    if path in done:
+        return
+    if not path.is_file():
+        done[path] = None  # Created by this run, so there is nothing to keep.
+        return
+    stamp = dt.datetime.now(tm.TZ).strftime("%Y%m%d-%H%M%S")
+    copy = path.with_name(f"{path.name}.contextseed-bak-{stamp}")
+    number = 1
+    while copy.exists():
+        number += 1
+        copy = path.with_name(f"{path.name}.contextseed-bak-{stamp}-{number}")
+    with os.fdopen(os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+        stream.write(path.read_bytes())
+    done[path] = copy
+
+
+def pick_clients(names: list[str]) -> list[str]:
+    if "auto" not in names:
+        return list(dict.fromkeys(names))
+    found = client_connect.detect()
+    if len(found) != 1:
+        tm.die(("认不出当前是哪个客户端" if not found else "环境里同时有多个客户端的标记：" + "、".join(found))
+               + "。请写明 --connect claude|codex|agy|opencode。", 2)
+    return found
+
+
+def commit_risk(project: Path, files: list[Path]) -> list[str]:
+    """Files inside a project repository that Git would pick up, although they hold this device's paths."""
+    risky = []
+    for path in files:
+        if not path.is_relative_to(project):
+            continue
+        try:
+            ignored = subprocess.run(["git", "-C", str(project), "check-ignore", "-q", str(path)],
+                                     capture_output=True, timeout=20).returncode
+        except (OSError, subprocess.SubprocessError):
+            return []
+        if ignored == 1:  # 0 is ignored, 128 is not a repository.
+            risky.append(path.relative_to(project).as_posix())
+    return risky
+
+
+def connect_clients(args) -> None:
+    """Rule file, the narrowest grant and the start-of-chat overview, in one step and reversible."""
+    cfg = tm.settings()
+    lang = tm.one_line(args.lang, "语言") if args.lang else cfg.get("language", "简体中文")
+    if not cfg:
+        tm.die(kb_locale.t("setup_attach_first", lang), 2)
+    project = Path(args.project).expanduser().resolve() if args.project else None
+    scope = args.entry_scope or ("project" if project else cfg.get("entry_scope"))
+    if scope not in ("local", "project", "global") or "entry_scope" in cfg.get("ask_before_setup", []) and not args.entry_scope:
+        tm.die("还没确认接入范围。先问用户，再带 --entry-scope local|project|global 运行。", 2)
+    if scope == "project" and not (project and project.is_dir()):
+        tm.die("指定项目接入需要 --project <已存在的项目目录>。", 2)
+    if scope != "project" and project:
+        tm.die("--project 只用于指定项目接入。", 2)
+    dry, backups, written = args.dry_run, {}, []
+    done = "将会" if dry else "已"
+    for client in pick_clients(args.connect):
+        print(f"── {client_connect.NAMES[client]}" + ("（预览，不写任何文件）" if dry else ""))
+        where = ROOT if scope == "local" and client == "claude" else project
+        entry, note = (None, None) if scope == "local" else client_connect.rule_file(client, project)
+        grant_path = None if scope == "local" and client == "codex" else client_connect.grant_file(client, where)
+        hook_path = None if args.no_hook else client_connect.hook_file(client, where)
+        if client == "codex" and scope != "global":
+            hook_path = None  # Its hook file covers every project.
+        row = {"client": client}
+        try:
+            if entry:
+                target = entry_target(entry)
+                previous = attached_entries(tm.settings()).get(str(target), {})
+                before = target.read_bytes() if target.exists() else b""
+                pointer = entry_pointer(lang, args.actor or previous.get("actor"), args.role or previous.get("role"), client)
+                changed = update_entry(before, pointer)[0] != before
+                if note:
+                    print(kb_locale.t(note, lang, path=entry))
+                if dry:
+                    print(f"· 规则文件 {entry}：" + ("写入接入块" if changed else "已是最新"))
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if changed:
+                        backup(target, backups)
+                    manage_entries([str(entry)], True, lang, args.actor, args.role, args.entry_scope, client)
+                    written.append(target)
+                row["entry"] = str(target)
+            if grant_path:
+                target = entry_target(grant_path)
+                before = target.read_bytes() if target.exists() else None
+                try:
+                    after, added = client_connect.grant(client, before, ROOT)
+                except client_connect.Manual as exc:
+                    print(f"✗ 放行没有自动设置（{target}）：{exc}")
+                    if sample := client_connect.manual_text(client, ROOT):
+                        print("要手动加的内容：\n" + sample)
+                else:
+                    if added:
+                        if not dry:
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            backup(target, backups)
+                            write_entry(grant_path, target, before, after)
+                            written.append(target)
+                        print(f"· {done}放行（{target}）：")
+                        for key, items in added.items():
+                            for item in items:
+                                print(f"    {key}: {item}")
+                        row.update(grant=str(target), added=added)
+                    else:
+                        print(f"· 放行不用改（{target}）")
+                        row.update(grant=str(target), added={})
+            elif client == "codex":
+                print("· 只在本库目录里用时，Codex 本来就能读写本库，设置不用改。")
+            elif client == "opencode":
+                print("· OpenCode 默认就能运行任务命令和读本库，不改它的权限设置。")
+            if hook_path:
+                if dry:
+                    print(f"· {done}登记开对话自动送入速览：{hook_path}")
+                else:
+                    target = entry_target(hook_path)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        current = (target.read_bytes() if target.exists() else b"").decode("utf-8-sig").strip() or "{}"
+                        unchanged = own_hooks(json.loads(current)) == [session_hook(target)]
+                    except ValueError:
+                        unchanged = True  # manage_hooks explains and leaves the file alone.
+                    try:
+                        if not unchanged:
+                            backup(target, backups)
+                            written.append(target)
+                        manage_hooks([str(hook_path)], True, lang)
+                        row["hook"] = str(target)
+                    except (ValueError, RuntimeError) as exc:
+                        print(f"✗ 自动送入没有设置：{exc}")
+        except (OSError, RuntimeError, ValueError) as exc:
+            tm.die(f"{client_connect.NAMES[client]}：{exc}", 2)
+        if not dry:
+            save_connection(row)
+    for original, copy in backups.items():
+        if copy:
+            print(f"备份：{original} → {copy.name}")
+    if not dry:
+        if args.entry_scope:
+            record_entries({}, args.entry_scope)
+        kept = [copy for copy in backups.values() if copy]
+        if project and (risky := commit_risk(project, [*dict.fromkeys(written), *kept])):
+            print("· 提醒：这些文件含本机路径，别提交到共享仓库（可写进 .git/info/exclude）：" + "、".join(risky))
+        print("开一个新对话才生效。撤回用 --disconnect，核对用 --verify。")
+
+
+def save_connection(row: dict) -> None:
+    def merge(cfg):
+        rows, mine = [], dict(row)
+        for old in connections(cfg):
+            if (old["client"], old.get("entry")) != (row["client"], row.get("entry")):
+                rows.append(old)
+                continue
+            # What an earlier run added is still ours to take back.
+            if old.get("grant") == mine.get("grant"):
+                added = {key: list(items) for key, items in old.get("added", {}).items()}
+                for key, items in mine.get("added", {}).items():
+                    added[key] = list(dict.fromkeys([*added.get(key, []), *items]))
+                mine["added"] = added
+            mine = {**old, **mine}
+        return {**cfg, "connected": [*rows, mine]}
+
+    save_settings(merge)
+
+
+def disconnect_clients(args) -> None:
+    cfg = tm.settings()
+    lang = tm.one_line(args.lang, "语言") if args.lang else cfg.get("language", "简体中文")
+    dry, backups = args.dry_run, {}
+    for client in pick_clients(args.disconnect):
+        rows = [row for row in connections(tm.settings()) if row["client"] == client]
+        if not rows:
+            print(f"{client_connect.NAMES[client]}：没有用 --connect 接过，没有改动。")
+            continue
+        for row in rows:
+            others = [other for other in connections(tm.settings()) if other is not row and other["client"] != client]
+            try:
+                if (entry := row.get("entry")) and not any(other.get("entry") == entry for other in others):
+                    if dry:
+                        print(f"· 将从 {entry} 去掉接入块")
+                    else:
+                        backup(entry_target(Path(entry)), backups)
+                        manage_entries([entry], False, lang)
+                if (grant := row.get("grant")) and row.get("added") and Path(grant).is_file():
+                    target = entry_target(Path(grant))
+                    before = target.read_bytes()
+                    after = client_connect.revoke(client, before, row["added"])
+                    if after != before:
+                        if not dry:
+                            backup(target, backups)
+                            write_entry(Path(grant), target, before, after)
+                        print(f"· {'将' if dry else '已'}撤回放行：{grant}")
+                if (hook := row.get("hook")) and not any(other.get("hook") == hook for other in others):
+                    if dry:
+                        print(f"· 将取消自动送入：{hook}")
+                    else:
+                        backup(entry_target(Path(hook)), backups)
+                        manage_hooks([hook], False, lang)
+            except (OSError, RuntimeError, ValueError) as exc:
+                tm.die(f"{client_connect.NAMES[client]}：{exc}", 2)
+        if not dry:
+            save_settings(lambda cfg: {**cfg, "connected": [r for r in connections(cfg) if r["client"] != client]})
+    for original, copy in backups.items():
+        if copy:
+            print(f"备份：{original} → {copy.name}")
 
 
 def mask_url(url: str) -> str:
@@ -751,21 +1017,41 @@ def short_identifier(value):
     return value
 
 
+def raw_place(value, client):
+    """One --raw-include value: a bot id of OpenMausBot, or for a coding client a project folder or `all`."""
+    if not client:
+        try:
+            return short_identifier(value)
+        except argparse.ArgumentTypeError as error:
+            tm.die(str(error), 2)
+    if value == "all":
+        return value
+    folder = Path(value).expanduser().resolve()
+    if not folder.is_dir() or tm.scan_secrets(str(folder)):
+        tm.die(f"--raw-include 找不到这个目录：{value}。编程客户端按项目目录选，不限目录写 all。", 2)
+    return str(folder)
+
+
 def update_raw_auto(cfg, args):
     """Which chats a consolidation run exports by itself. Never chosen on the person's behalf."""
     if args.raw_auto is None:
-        if args.raw_include or args.raw_since or args.raw_review_since:
-            tm.die("--raw-include、--raw-since 和 --raw-review-since 要和 --raw-auto 一起用。", 2)
+        if args.raw_include or args.raw_since or args.raw_review_since or args.raw_home:
+            tm.die("--raw-include、--raw-home、--raw-since 和 --raw-review-since 要和 --raw-auto 一起用。", 2)
         return
     if args.raw_auto == "none":
         cfg.pop("raw_auto", None)
         return
     if cfg["knowledge"] != "extended" or cfg["raw"] != "on":
         tm.die("自动导出对话需要 --knowledge extended 和 --raw on。先向用户说明会存下对话原文，同意后再开。", 2)
+    client = args.raw_auto in raw_feed.CLIENTS
+    if args.raw_home and not client:
+        tm.die("--raw-home 只用于编程客户端的数据目录。", 2)
+    given_places = [raw_place(value, client) for value in args.raw_include or []]
     chosen = cfg.setdefault("raw_auto", {}).setdefault(args.raw_auto, {})
-    chosen["include"] = list(dict.fromkeys([*chosen.get("include", []), *(args.raw_include or [])]))
+    chosen["include"] = list(dict.fromkeys([*chosen.get("include", []), *given_places]))
     if not chosen["include"]:
-        tm.die("先问用户要导出哪些助手的对话，再用 --raw-include 编号 逐个指定。", 2)
+        tm.die("先问用户要导出哪些目录里的对话，再用 --raw-include 目录 逐个指定，不限目录写 all。" if client
+               else "先问用户要导出哪些助手的对话，再用 --raw-include 编号 逐个指定。", 2)
     now = dt.datetime.now(tm.TZ)
     for name, option, given in (("since", "--raw-since", args.raw_since), ("review_since", "--raw-review-since", args.raw_review_since)):
         if not given:
@@ -779,8 +1065,16 @@ def update_raw_auto(cfg, args):
             tm.die(f"{option} 不能晚于现在。", 2)
         chosen[name] = day.isoformat()
     chosen.setdefault("since", now.isoformat(timespec="seconds"))
-    # A scheduled run may start with a shorter PATH than this one.
-    if program := shutil.which(args.raw_auto):
+    # A scheduled run may start with a shorter PATH or another HOME than this one.
+    if client:
+        if args.raw_home:
+            place = Path(args.raw_home).expanduser().absolute()
+            if not place.is_dir() or tm.scan_secrets(str(place)):
+                tm.die(f"--raw-home 找不到这个目录：{args.raw_home}。", 2)
+            chosen["home"] = str(place)
+        else:
+            chosen.setdefault("home", str(raw_feed.data_home(args.raw_auto).absolute()))
+    elif program := shutil.which(args.raw_auto):
         chosen["program"] = program
 
 
@@ -917,8 +1211,9 @@ def main() -> None:
     ap.add_argument("--baseline-existing", action="store_true", help="开启知识库后记录存量任务卡基线")
     ap.add_argument("--raw-source", action="append", type=short_identifier, help="原文来源白名单短标识，可重复")
     ap.add_argument("--raw-exclude", action="append", type=short_identifier, help="原文排除短标识，可重复")
-    ap.add_argument("--raw-auto", choices=(*raw_feed.APPS, "none"), help="整理知识时先自动导出这个软件里的对话，none 关闭")
-    ap.add_argument("--raw-include", action="append", type=short_identifier, metavar="ID", help="配合 --raw-auto：导出哪个助手的对话，可重复，只增不减")
+    ap.add_argument("--raw-auto", choices=(*raw_feed.APPS, "none"), help="整理知识时先自动导出这个软件里的对话，可对多个软件分别设置；none 全部关闭")
+    ap.add_argument("--raw-include", action="append", metavar="ID或目录", help="配合 --raw-auto：openmausbot 写助手编号；其他软件写项目目录或 all。可重复，只增不减")
+    ap.add_argument("--raw-home", metavar="目录", help="配合 --raw-auto：客户端的数据目录不在默认位置时指定，例如自定义了 --data-dir 的 Alma")
     ap.add_argument("--raw-since", metavar="日期", help="配合 --raw-auto：从哪天的对话开始存，默认从现在起")
     ap.add_argument("--raw-review-since", metavar="日期", help="配合 --raw-auto：更早的只存不核对，适合以前已经整理过的")
     ap.add_argument("--review-cadence", choices=("session", "weekly", "manual"), help="整理频率偏好")
@@ -949,6 +1244,13 @@ def main() -> None:
     entries.add_argument("--attach-hook", action="append", metavar="PATH",
                          help="在客户端设置文件里登记开对话自动送入速览（Claude Code settings.json、Codex hooks.json、Gemini settings.json），可重复")
     entries.add_argument("--remove-hook", action="append", metavar="PATH", help="取消自动送入，可重复")
+    entries.add_argument("--connect", action="append", choices=(*client_connect.CLIENTS, "auto"),
+                         help="一步接好客户端：写接入块、只放行本库和任务命令、登记自动送入；改前备份。auto 认当前客户端")
+    entries.add_argument("--disconnect", action="append", choices=(*client_connect.CLIENTS, "auto"),
+                         help="撤回 --connect 加过的内容")
+    ap.add_argument("--project", metavar="目录", help="配合 --connect 和指定项目接入")
+    ap.add_argument("--dry-run", action="store_true", help="配合 --connect、--disconnect：只说要改什么")
+    ap.add_argument("--no-hook", action="store_true", help="配合 --connect：不登记开对话自动送入")
     ap.add_argument("--out", help="配合 --role：输出目录")
     ap.add_argument("--all-clients", action="store_true")
     ap.add_argument("--gemini-entry", choices=("short","full"), help="只在能读取 AGENTS.md 的客户端选 short")
@@ -958,6 +1260,17 @@ def main() -> None:
         tm.die("--show 是独立的只读查询，请勿同时指定其他操作。",2)
     defaults = vars(ap.parse_args([]))
     options = {name for name, value in vars(args).items() if value != defaults[name]}
+    if args.connect or args.disconnect:
+        allowed = ({"connect", "dry_run", "no_hook", "project", "lang", "actor", "role", "entry_scope"}
+                   if args.connect else {"disconnect", "dry_run", "lang"})
+        if options - allowed:
+            ap.error("--connect 只能与 --entry-scope、--project、--actor、--role、--lang、--no-hook、--dry-run 一起使用，"
+                     "--disconnect 只能与 --lang、--dry-run 一起使用。")
+        (connect_clients if args.connect else disconnect_clients)(args)
+        return
+    if args.project or args.dry_run or args.no_hook:
+        ap.error("--project、--dry-run、--no-hook 要和 --connect 或 --disconnect 一起用。")
+
     if args.attach_entry or args.remove_entry:
         allowed = {"attach_entry", "lang", "actor", "role", "entry_scope"} if args.attach_entry else {"remove_entry", "lang"}
         if options - allowed:
@@ -1206,6 +1519,8 @@ def main() -> None:
         removed, _ = clean_demo()
         if removed:
             print(f"✓ 已清理 {len(removed)} 个内置示例（保留 templates/）")
+    if first_setup and not args.clean_demo and any((ROOT / card).is_file() for _, card, _ in DEMO_BUNDLES):
+        print(kb_locale.t("setup_demo_left", lang))
     if not identity_ready:
         print(kb_locale.t("setup_no_identity", lang))
     print(f"✓ 自检通过：Python {sys.version.split()[0]} / UTF-8 / 文件锁与原子写入正常")

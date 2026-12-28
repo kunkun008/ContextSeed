@@ -80,7 +80,14 @@ AI 写的文档和做出来的成品（报告、网页、图片、视频），�
                                "确实要改全局默认，请加 --change-defaults。",
         "setup_no_identity": "Git 还没有设置提交身份，文件已保存在本机，尚未提交。"
                              "设好 user.name 和 user.email 后运行 python3 tools/tm.py sync，会自动补交。",
+        "setup_entry_one_command": "- 运行库里的命令时一条命令只做一件事，不要用 `;`、`&&`、管道连写，也不要在前面加 `cd`，否则整条会被拦下。",
+        "connect_override": "同目录有 {path}，Codex 会读它，接入块写到这个文件里。",
+        "connect_opencode_fallback": "OpenCode 现在读的是 {path}（Claude Code 也读它），接入块写到这里，不另建 AGENTS.md。",
         "setup_entry_attached": "已接入或核对受管指针：{path}",
+        "setup_entry_note": "提醒：{text}",
+        "setup_entry_override": "同目录有 {path}，Codex 会改读它，这份 AGENTS.md 里的接入块读不到。改接到那个文件，或由用户决定是否移走它。",
+        "setup_entry_elsewhere": "当前环境设了 {variable}，这里开的对话读的是 {target}。要让它生效，把那个文件也接入。",
+        "setup_demo_left": "库里还有内置示例卡，tm.py start 会把它们当成进行中的事。自己用请运行 python3 tools/setup.py --yes --clean-demo（只删没改过的示例）。",
         "setup_entry_removed": "已移除受管指针：{path}",
         "setup_entry_missing": "未发现受管标记块：{path}",
         "setup_hook_attached": "已设好开对话自动送入速览：{path}（新开的对话才生效）",
@@ -210,7 +217,17 @@ Neither choice moves existing files, and code repositories always stay where the
                                "To change the library-wide defaults, add --change-defaults.",
         "setup_no_identity": "Git has no commit identity yet. Files are saved locally but not committed. "
                              "Set user.name and user.email, then run python3 tools/tm.py sync to commit them.",
+        "setup_entry_one_command": "- Run one library command at a time. Do not chain with `;`, `&&` or pipes and do not prefix `cd`, or the whole line is refused.",
+        "connect_override": "{path} exists, so Codex reads it. The pointer goes there.",
+        "connect_opencode_fallback": "OpenCode currently reads {path} (Claude Code does too). The pointer goes there instead of creating AGENTS.md.",
         "setup_entry_attached": "Managed pointer installed or verified: {path}",
+        "setup_entry_note": "Note: {text}",
+        "setup_entry_override": "{path} sits next to this file, so Codex reads it instead and never sees the pointer in AGENTS.md. "
+                                "Attach that file, or let the user decide whether to move it.",
+        "setup_entry_elsewhere": "{variable} is set here, so sessions started from this environment read {target}. "
+                                 "Attach that file too.",
+        "setup_demo_left": "Built-in example cards are still here and tm.py start lists them as real work. For your own library run "
+                           "python3 tools/setup.py --yes --clean-demo (only unchanged examples are removed).",
         "setup_entry_removed": "Managed pointer removed: {path}",
         "setup_entry_missing": "No managed marker block found: {path}",
         "setup_hook_attached": "New conversations will now start with the overview: {path}",
